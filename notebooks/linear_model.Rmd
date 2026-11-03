@@ -3,3 +3,88 @@ title: "linear_model"
 output: html_document
 ---
 
+
+```{r}
+library(tidyverse)
+library(ggplot2)
+library(corrplot)
+library(GGally)
+library(dplyr)
+```
+
+```{r}
+data_path <- file.path('..', 'data', 'raw', 'test', 'testingDataLeftHipAngle.csv')
+test_left_hip <- read.csv(data_path)
+test_left_hip <- test_left_hip %>% 
+  filter(if_any(everything(), ~ .x > -20))
+
+head(test_left_hip)
+```
+
+```{r}
+data_path <- file.path('..', 'data', 'raw', 'train', 'trainingDataLeftHipAngle.csv')
+train_left_hip <- read.csv(data_path)
+train_left_hip <- train_left_hip %>% 
+  filter(if_any(everything(), ~ .x > -20))
+
+head(train_left_hip)
+```
+
+```{r}
+cormat <- cor(train_left_hip)
+corrplot(cormat, type = "upper", order = "hclust", 
+         tl.col = "black", tl.srt = 45)
+```
+
+```{r message=FALSE, warning=FALSE}
+ggpairs(train_left_hip)
+```
+
+```{r}
+norm_left_train <- train_left_hip[, c('True.Hip.Angle', 'Percent.Gait')]
+
+norm_left_train$Percent.Gait.norm <- as.vector(scale(norm_left_train$Percent.Gait))
+
+model <- lm(data=norm_left_train, formula = True.Hip.Angle~Percent.Gait.norm+I(Percent.Gait.norm^2))
+```
+
+
+```{r}
+summary(model)
+```
+
+```{r}
+s <- scale(norm_left_train$Percent.Gait)
+norm_left_train$Percent.Gait.norm <- as.vector(s)
+ctr <- attr(s, "scaled:center")
+scl <- attr(s, "scaled:scale")
+
+model <- lm(True.Hip.Angle ~ Percent.Gait.norm + I(Percent.Gait.norm^2),
+            data = norm_left_train)
+
+# grid in the scaled space, then back-transform for plotting
+newdat <- data.frame(
+  Percent.Gait.norm = seq(min(norm_left_train$Percent.Gait.norm),
+                          max(norm_left_train$Percent.Gait.norm),
+                          length.out = 200)
+)
+pred <- predict(model, newdata = newdat, interval = "confidence", level = 0.95)
+newdat <- cbind(newdat, pred)
+newdat$Percent.Gait <- newdat$Percent.Gait.norm * scl + ctr
+
+ggplot(norm_left_train, aes(Percent.Gait, True.Hip.Angle)) +
+  geom_point(alpha = 0.25, size = 1) +
+  geom_ribbon(data = newdat,
+              aes(x = Percent.Gait, ymin = lwr, ymax = upr),
+              inherit.aes = FALSE, fill = "steelblue", alpha = 0.3) +
+  geom_line(data = newdat,
+            aes(x = Percent.Gait, y = fit),
+            inherit.aes = FALSE, colour = "steelblue", linewidth = 1) +
+  labs(x = "Gait cycle (%)", y = "Hip angle (deg)") +
+  theme_minimal()
+```
+
+```{r}
+head(newdat)
+```
+
