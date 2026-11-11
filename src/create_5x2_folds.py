@@ -48,7 +48,7 @@ def make_5x2_splits(df: pd.DataFrame, hip: str, n_repeats: int = 5, n_folds: int
     os.makedirs(val_dir, exist_ok=True)
 
     X = df[['id','Motor Angle','Combined FSR','Motor Torque','Delta Time','Percent Gait']]
-    y = df[['True Hip Angle']]
+    y = df[['id','True Hip Angle']]
 
     ids = df['id'].unique()
 
