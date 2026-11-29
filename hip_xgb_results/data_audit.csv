@@ -1,0 +1,5 @@
+side,split,rows_after_separator_removal,boundary_rows_removed,retained_rows,gait_cycles,exact_test_rows_in_train,fold_source
+Left,train,4594,48,4546,51,,existing CSV folds (verified)
+Left,test,586,6,580,6,0.0,existing CSV folds (verified)
+Right,train,5967,50,5917,53,,existing CSV folds (verified)
+Right,test,794,7,787,7,0.0,existing CSV folds (verified)

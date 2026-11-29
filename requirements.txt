@@ -33,6 +33,7 @@ python-dateutil @ file:///home/conda/feedstock_root/build_artifacts/bld/rattler-
 pyzmq @ file:///Users/runner/miniforge3/conda-bld/bld/rattler-build_pyzmq_1789730185/work
 scipy==1.18.1
 seaborn==0.13.2
+scikit-learn==1.8.0
 six @ file:///home/conda/feedstock_root/build_artifacts/bld/rattler-build_six_1753199211/work
 stack_data @ file:///home/conda/feedstock_root/build_artifacts/stack_data_1733569443808/work
 tornado @ file:///Users/runner/miniforge3/conda-bld/tornado_1789910996656/work
@@ -40,3 +41,4 @@ traitlets @ file:///home/conda/feedstock_root/build_artifacts/bld/rattler-build_
 typing_extensions @ file:///home/conda/feedstock_root/build_artifacts/bld/rattler-build_typing_extensions_1783002732/work
 tzdata @ file:///home/conda/feedstock_root/build_artifacts/bld/rattler-build_python-tzdata_h5ded981_1793205938/work
 wcwidth @ file:///Users/runner/miniforge3/conda-bld/bld/rattler-build_wcwidth_1792880498/work
+xgboost==3.1.3
