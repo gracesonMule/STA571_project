@@ -5,7 +5,7 @@ from typing import Sequence
 import argparse
 import os
 
-def read_train_df(fpath: str) -> pd.DataFrame:
+def read_df(fpath: str) -> pd.DataFrame:
     """Function to read train csv as a pandas dataframe. Adds primary key `id` column to the front of the dataframe.
     
     Args:
@@ -129,7 +129,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     args = parse_args(argv)
 
-    df = read_train_df(args.filename)
+    df = read_df(args.filename)
 
     make_5x2_splits(df=df, hip=args.hip)
 
