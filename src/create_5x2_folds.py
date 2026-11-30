@@ -27,7 +27,7 @@ def read_train_df(fpath: str) -> pd.DataFrame:
 
 def make_5x2_splits(df: pd.DataFrame, hip: str, n_repeats: int = 5, n_folds: int = 2, 
                     base_seed: int = 412) -> None:
-    """Yield the (repeat, fold, train_idx, val_idx) schedule for 5x2 CV.
+    """Save the (repeat, fold, train_idx, val_idx) schedule for 5x2 CV.
 
     Each repetition reshuffles the data with its own seed and cuts it into
     two halves; the two folds within a repetition are the two ways
@@ -64,6 +64,43 @@ def make_5x2_splits(df: pd.DataFrame, hip: str, n_repeats: int = 5, n_folds: int
 
             X_val.to_csv(path_or_buf=os.path.join(val_dir, f'X_val_fold_{repeat}_{fold}.csv'), index=False)
             y_val.to_csv(path_or_buf=os.path.join(val_dir, f'y_val_fold_{repeat}_{fold}.csv'), index=False)
+
+
+def yield_5x2_splits(df: pd.DataFrame, n_repeats: int = 5, n_folds: int = 2, base_seed: int = 412):
+
+    """Yield the train and test dataframes for 5x2 CV.
+
+    Each repetition reshuffles the data with its own seed and cuts it into
+    two halves; the two folds within a repetition are the two ways
+    of assigning those halves to train and validate.
+
+    Args:
+        df: dataframe used to generate splits
+        n_repeats: number of repeated folds, default of 5
+        n_folds: number of folds, default of 2
+        base_seed: base seed that is used to ensure fold contain different splits
+
+    Returns:
+        X_train: Dataframe for training feature values
+        y_train: Dataframe for training response values
+        X_test: Dataframe for validation feature values
+        y_test: Dataframe for validation response values
+    
+    """
+    X = df[['id','Motor Angle','Combined FSR','Motor Torque','Delta Time','Percent Gait']]
+    y = df[['id','True Hip Angle']]
+
+    ids = df['id'].unique()
+
+    for repeat in range(n_repeats):
+        kf = KFold(n_splits=n_folds, shuffle=True, random_state=base_seed + repeat)
+        for fold, (tr_g, va_g) in enumerate(kf.split(ids)):
+            val_mask = df['id'].isin(ids[va_g]).to_numpy()
+            X_train, y_train = X[~val_mask], y[~val_mask]
+            X_val, y_val = X[val_mask], y[val_mask]
+
+            yield X_train, y_train, X_val, y_val
+
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
