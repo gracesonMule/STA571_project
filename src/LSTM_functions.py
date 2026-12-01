@@ -8,6 +8,7 @@ from PIL import Image
 import numpy as np
 import pandas as pd
 from livelossplot import PlotLosses
+from livelossplot.outputs import ExtremaPrinter, MatplotlibPlot
 import copy
 from sklearn.model_selection import KFold
 import matplotlib.pyplot as plt
@@ -22,6 +23,7 @@ from sklearn.metrics import (
 import os
 import random
 from create_5x2_folds import read_df
+from functools import partial
 
 
 def set_seed(seed: int = 412) -> None:
@@ -59,20 +61,6 @@ def get_device(preferred: str | None = None) -> torch.device:
     if getattr(torch.backends, "mps", None) is not None and torch.backends.mps.is_available():
         return torch.device("mps")
     return torch.device("cpu")
-
-# ---------------------------------------------------------------------------
-# Hyperparameters
-# ---------------------------------------------------------------------------
-SEQ_LEN = 20          # timesteps per input window
-HIDDEN_SIZE = 256
-NUM_LAYERS = 2
-EPOCHS = 40
-BATCH_SIZE = 32
-LR = 1e-2
-WEIGHT_DECAY = 0.004
-STEP_SIZE = 10
-STEP_GAMMA = 0.25
-REPORT_EPOCHS = 10
 
 
 class SequenceDataset(Dataset):
@@ -136,7 +124,7 @@ class RMSELoss(nn.Module):
         return torch.sqrt(self.mse(output, target) + self.eps)
 
 
-def make_windows(df, feature_cols, target_col, id_col='id', seq_len=SEQ_LEN, pad=True):
+def make_windows(df, feature_cols, target_col, seq_len, id_col='id', pad=True):
     """Cut each sample's observations into sliding windows, one window per row.
 
     df: one row per observation, with an id column, feature columns and the
@@ -162,9 +150,7 @@ def make_windows(df, feature_cols, target_col, id_col='id', seq_len=SEQ_LEN, pad
     The index is the df index of the observation each window predicts.
     """
     feature_cols = list(feature_cols)
-    target_cols = [target_col] if isinstance(target_col, str) else list(target_col)
     window_cols = [f'{name}_t{k}' for k in range(seq_len) for name in feature_cols]
-    out_target_cols = ['True Hip Angle']
 
     parts, skipped = [], []
     for sample_id, g in df.groupby(id_col, sort=False):
@@ -178,9 +164,9 @@ def make_windows(df, feature_cols, target_col, id_col='id', seq_len=SEQ_LEN, pad
             continue
         X = np.stack([values[i:i + seq_len].ravel() for i in range(n_windows)])
         # Window i ends on the last of its rows, so the targets are the last n_windows rows
-        y = g[target_cols].to_numpy(np.float32)[-n_windows:]
+        y = g[target_col].to_numpy(np.float32)[-n_windows:]
 
-        part = pd.DataFrame(np.hstack([X, y]), columns=window_cols + out_target_cols,
+        part = pd.DataFrame(np.hstack([X, y]), columns=window_cols + target_col,
                             index=g.index[-n_windows:])
         part.insert(0, id_col, sample_id)
         parts.append(part)
@@ -190,17 +176,16 @@ def make_windows(df, feature_cols, target_col, id_col='id', seq_len=SEQ_LEN, pad
               f"observations: {skipped}")
     return pd.concat(parts)
 
-def windows_to_arrays(windows, seq_len=SEQ_LEN, target_cols=('True Hip Angle',), id_col='id'):
+def windows_to_arrays(windows, seq_len, target_col=['True Hip Angle'], id_col='id'):
     """Turn a make_windows() DataFrame back into LSTM arrays.
 
     Returns X (n_windows, seq_len, n_features), y (n_windows, n_targets) and
     groups (n_windows,), the id of each window.
     """
-    target_cols = list(target_cols)
     groups = windows[id_col].to_numpy()
-    X = windows.drop(columns=target_cols + [id_col]).to_numpy(np.float32)
+    X = windows.drop(columns=target_col + [id_col]).to_numpy(np.float32)
     X = X.reshape(len(windows), seq_len, -1)
-    y = windows[target_cols].to_numpy(np.float32)
+    y = windows[target_col].to_numpy(np.float32)
     return X, y, groups
 
 
@@ -233,22 +218,27 @@ def _evaluate_rmse(model, loader, device):
     return (sq_err / n) ** 0.5
 
 
-def train_one_fold(model, train_loader, val_loader, device):
+def train_one_fold(model, train_loader, val_loader, device, model_params):
     """Train one model on one train/validation split and return its best epoch.
 
     The model is trained for a fixed number of epochs. After every epoch the
     model is scored on the held-out half; the parameters and metrics from the
     epoch with the lowest validation RMSE are kept and returned.
     """
+
+    _, _, _, epochs, _, lr, weight_decay, step_size, step_gamma, report_epoch = (
+            model_params.values()
+        )
+
     criterion = RMSELoss()
-    optimizer = torch.optim.Adam(model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY)
-    scheduler = StepLR(optimizer, step_size=STEP_SIZE, gamma=STEP_GAMMA)
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=weight_decay)
+    scheduler = StepLR(optimizer, step_size=step_size, gamma=step_gamma)
 
     best_val_rmse = float('inf')
     best_metrics = None
     best_state = None
 
-    for epoch in range(EPOCHS):
+    for epoch in range(epochs):
         train_rmse = _train_epoch(model, train_loader, criterion, optimizer, device)
         scheduler.step()
         val_rmse = _evaluate_rmse(model, val_loader, device)
@@ -259,7 +249,7 @@ def train_one_fold(model, train_loader, val_loader, device):
                             'train_rmse': train_rmse, 'val_rmse': val_rmse}
             best_state = copy.deepcopy(model.state_dict())
 
-        if (epoch + 1) % REPORT_EPOCHS == 0:
+        if (epoch + 1) % report_epoch == 0:
             print(f"  epoch {epoch + 1}: train_rmse={train_rmse:.4f} "
                   f"val_rmse={val_rmse:.4f}")
 
@@ -297,15 +287,19 @@ def _scale(scaler, X):
     return np.concatenate([X, is_pad], axis=2).astype(np.float32)
 
 
-def cross_validate(windows, n_repeats=5, n_folds=2, device='cpu',
+def cross_validate(windows, model_params, n_repeats=5, n_folds=2, device='cpu',
                    base_seed=412, seed_each_run=True,
-                   seq_len=SEQ_LEN, target_cols=('True Hip Angle',), id_col='id'):
+                   target_col=['True Hip Angle'], id_col='id'):
     """Run 5x2 cross-validation, split by sample id, and return the best metrics per run.
 
     windows: DataFrame from make_windows(). seq_len must match the one used
     there, target_cols must name its target column(s) and id_col its id column.
     """
-    X, y, groups = windows_to_arrays(windows, seq_len, target_cols, id_col)
+    seq_len, hidden_size, num_layers, _, batch_size, _, _, _, _, _ = (
+            model_params.values()
+        )
+
+    X, y, groups = windows_to_arrays(windows, seq_len, target_col, id_col)
 
     n_runs = n_repeats * n_folds
     n_features = X.shape[2]
@@ -327,13 +321,13 @@ def cross_validate(windows, n_repeats=5, n_folds=2, device='cpu',
         if seed_each_run:
             torch.manual_seed(base_seed + run)
 
-        train_loader = DataLoader(TensorDataset(X_tr, y_tr), batch_size=BATCH_SIZE, shuffle=True)
-        val_loader = DataLoader(TensorDataset(X_va, y_va), batch_size=BATCH_SIZE, shuffle=False)
+        train_loader = DataLoader(TensorDataset(X_tr, y_tr), batch_size=batch_size, shuffle=True)
+        val_loader = DataLoader(TensorDataset(X_va, y_va), batch_size=batch_size, shuffle=False)
 
         # X_tr.shape[2] is n_features + 1: _scale() adds the padding channel
-        model = LSTMRegressor(input_size=X_tr.shape[2], hidden_size=HIDDEN_SIZE,
-                              num_layers=NUM_LAYERS, output_size=y.shape[1]).to(device)
-        metrics, _ = train_one_fold(model, train_loader, val_loader, device)
+        model = LSTMRegressor(input_size=X_tr.shape[2], hidden_size=hidden_size,
+                              num_layers=num_layers, output_size=y.shape[1]).to(device)
+        metrics, _ = train_one_fold(model, train_loader, val_loader, device, model_params)
 
         metrics.update({'repeat': repeat + 1, 'fold': fold + 1, 'run': run + 1,
                         'n_train': len(tr), 'n_val': len(va),
@@ -345,10 +339,18 @@ def cross_validate(windows, n_repeats=5, n_folds=2, device='cpu',
 
     return fold_results
 
+def _label_plot(ax, group_name, x_label, title="", ylabel=""):
+    """Set the title, axis labels and legend of a livelossplot chart.
 
-def train_final_model(train_df, test_df, feature_cols, weights_fpath, 
-                      target_col='response', id_col='id', seq_len=SEQ_LEN, 
-                      epochs=EPOCHS, device='cpu', seed=412):
+    livelossplot calls this after drawing each chart, passing ax, group_name
+    and x_label; title and ylabel are filled in with functools.partial.
+    """
+    ax.set_xlabel("Epoch")
+    ax.set_ylabel(f"RMSE ({ylabel} Hip)")
+    ax.legend(loc='center right')
+
+def train_final_model(train_df, test_df, feature_cols, weights_fpath, hip, model_params,
+                      target_col=['True Hip Angle'], id_col='id', device='cpu', seed=412):
     """Train the final model on all of train_df and report its RMSE on test_df.
 
     train_df, test_df: one row per observation, in the same layout make_windows()
@@ -364,15 +366,18 @@ def train_final_model(train_df, test_df, feature_cols, weights_fpath,
     Returns the trained model, the scaler fitted on the training data (needed
     to scale any new data before prediction) and the test RMSE.
     """
-    n_targets = 1 if isinstance(target_col, str) else len(target_col)
-    target_cols = ['True Hip Angle']
+    seq_len, hidden_size, num_layers, epochs, batch_size, lr, weight_decay, step_size, step_gamma, _ = (
+        model_params.values()
+    )
 
     X_tr, y_tr, _ = windows_to_arrays(
-        make_windows(train_df, feature_cols, target_col, id_col, seq_len, pad=True),
-        seq_len, target_cols, id_col)
+        make_windows(df=train_df, feature_cols=feature_cols, target_col=target_col, 
+                     id_col=id_col, seq_len=seq_len, pad=True),
+        seq_len, target_col, id_col)
     X_te, y_te, test_groups = windows_to_arrays(
-        make_windows(test_df, feature_cols, target_col, id_col, seq_len, pad=True),
-        seq_len, target_cols, id_col)
+        make_windows(df=test_df, feature_cols=feature_cols, target_col=target_col, 
+                     id_col=id_col, seq_len=seq_len, pad=True),
+        seq_len, target_col, id_col)
 
     # Fit the scaler on the training data only, then apply it to both
     n_features = X_tr.shape[2]
@@ -382,21 +387,27 @@ def train_final_model(train_df, test_df, feature_cols, weights_fpath,
 
     torch.manual_seed(seed)
     train_loader = DataLoader(TensorDataset(X_tr, torch.tensor(y_tr)),
-                              batch_size=BATCH_SIZE, shuffle=True)
+                              batch_size=batch_size, shuffle=True)
     test_loader = DataLoader(TensorDataset(X_te, torch.tensor(y_te)),
-                             batch_size=BATCH_SIZE, shuffle=False)
+                             batch_size=batch_size, shuffle=False)
 
     # X_tr.shape[2] is n_features + 1: _scale() adds the padding channel
-    model = LSTMRegressor(input_size=X_tr.shape[2], hidden_size=HIDDEN_SIZE,
-                          num_layers=NUM_LAYERS, output_size=n_targets).to(device)
+    model = LSTMRegressor(input_size=X_tr.shape[2], hidden_size=hidden_size,
+                          num_layers=num_layers, output_size=1).to(device)
     criterion = RMSELoss()
-    optimizer = torch.optim.Adam(model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY)
-    scheduler = StepLR(optimizer, step_size=STEP_SIZE, gamma=STEP_GAMMA)
+    optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=weight_decay)
+    scheduler = StepLR(optimizer, step_size=step_size, gamma=step_gamma)
 
     # Draw 'RMSE' and 'test_RMSE' on one chart, labelled "training" and "test"
     # (livelossplot's default labels the second curve "validation")
-    liveloss = PlotLosses(group_patterns=[(r'^(?!test_)(.*)', 'training'),
+    label_plot = partial(_label_plot, ylabel=hip)
+
+    liveloss = PlotLosses(outputs=[MatplotlibPlot(after_subplot=label_plot, max_cols=1,
+                                                  figsize=(8, 5)),
+                                   ExtremaPrinter()],
+                          group_patterns=[(r'^(?!test_)(.*)', 'training'),
                                           (r'^(test_)(.*)', 'test')])
+    
     for epoch in range(epochs):
         train_rmse = _train_epoch(model, train_loader, criterion, optimizer, device)
         scheduler.step()
