@@ -22,6 +22,7 @@ from sklearn.metrics import (
 )
 import os
 import random
+import time
 from create_5x2_folds import read_df
 from functools import partial
 
@@ -484,4 +485,217 @@ def plot_cv_boxplots(fold_results, n_folds=2, save_name='lstm_5x2cv_boxplot.png'
     out_path = os.path.join('..', 'figures', save_name)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     plt.savefig(out_path, dpi=150)
+    plt.show()
+
+
+# ---------------------------------------------------------------------------
+# SHAP on the whole data (one trained model, every window)
+# ---------------------------------------------------------------------------
+
+def _raw_windows(df, feature_cols, target_col, id_col, seq_len):
+    """Padded, unscaled windows of df: X (n_windows, seq_len, n_features) and window ids."""
+    windows = make_windows(df=df, feature_cols=feature_cols, target_col=target_col,
+                           id_col=id_col, seq_len=seq_len, pad=True)
+    X, _, ids = windows_to_arrays(windows, seq_len, target_col, id_col)
+    return X, ids
+
+
+def compute_shap(model, train_df, explain_data, feature_cols, model_params, scaler=None,
+                 target_col=['True Hip Angle'], id_col='id', n_background=200,
+                 nsamples=200, max_windows_per_sample=None, seed=412):
+    """SHAP values of one trained model, computed on whole datasets.
+
+    Take the final model, draw a background sample from its training data, 
+    and explain every window of the data passed in.
+
+    model:        trained LSTMRegressor, e.g. from train_final_model()
+    train_df:     the data the model was trained on; the background comes from it
+    explain_data: a DataFrame, or a dict of named DataFrames to explain. Each
+                  is windowed separately, so sample ids may repeat between them.
+    model_params: the same dict given to train_final_model() (only seq_len is used)
+    scaler:       the scaler returned by train_final_model(). If None, it is
+                  refitted on train_df exactly as train_final_model() fits it,
+                  so a model loaded from its saved weights can be explained too.
+    n_background: number of randomly drawn training windows in the background
+    nsamples:     expected-gradients samples per explained window
+    max_windows_per_sample: explain at most this many randomly chosen windows
+                  per sample (None = every window)
+
+    Uses shap.GradientExplainer (expected gradients) on a CPU copy of the
+    model. Each explained window gets one SHAP value per feature: the sum of
+    that feature's attributions over the window's real (non-padded) timesteps,
+    i.e. its whole contribution to that prediction, in units of the response.
+    Attributions on padded steps and on the padding channel are left out, so
+    base_value plus a window's values approximates its prediction only for
+    windows without padding.
+
+    Returns a dict with
+      'values':        (n_windows, n_features) SHAP values
+      'data':          (n_windows, n_features) raw feature values at the
+                       observation each window predicts (colours the beeswarm)
+      'ids', 'sets':   sample id of each window and the name of the DataFrame
+                       it came from
+      'feature_names': list of feature names
+      'base_value':    mean prediction over the background windows
+    """
+    import shap  # imported here so the rest of this module works without shap installed
+
+    seq_len = list(model_params.values())[0]   # first entry, as cross_validate() unpacks it
+    if isinstance(explain_data, pd.DataFrame):
+        explain_data = {'data': explain_data}
+
+    # Background: random training windows, scaled as in training
+    X_train, _ = _raw_windows(train_df, feature_cols, target_col, id_col, seq_len)
+    n_features = X_train.shape[2]
+    if scaler is None:
+        scaler = StandardScaler().fit(X_train.reshape(-1, n_features))
+    rng = np.random.default_rng(seed)
+    background_idx = rng.choice(len(X_train), size=min(n_background, len(X_train)),
+                                replace=False)
+    background = torch.tensor(_scale(scaler, X_train[background_idx]))
+
+    cpu_model = copy.deepcopy(model).cpu().eval()
+    explainer = shap.GradientExplainer(cpu_model, background, batch_size=nsamples)
+    with torch.no_grad():
+        base_value = cpu_model(background).mean().item()
+
+    values, data, ids, sets = [], [], [], []
+    n_samples_total = sum(df[id_col].nunique() for df in explain_data.values())
+    n_done, start = 0, time.time()
+    for set_name, df in explain_data.items():
+        X_raw, window_ids = _raw_windows(df, feature_cols, target_col, id_col, seq_len)
+        X_scaled = torch.tensor(_scale(scaler, X_raw))
+
+        # One sample at a time, to report progress on long runs
+        for sample_id in pd.unique(window_ids):
+            positions = np.flatnonzero(window_ids == sample_id)
+            if max_windows_per_sample is not None and len(positions) > max_windows_per_sample:
+                positions = np.sort(rng.choice(positions, size=max_windows_per_sample,
+                                               replace=False))
+            X_explained = X_scaled[positions]
+            phi = explainer.shap_values(X_explained, nsamples=nsamples, rseed=seed + n_done)
+            # (n_windows, seq_len, n_channels); drops the axis for the single model output
+            phi = np.asarray(phi).reshape(X_explained.shape)
+
+            # The last channel is the padding flag added by _scale(): 0 on real steps
+            real_steps = (X_explained[:, :, -1] == 0).numpy()
+            values.append((phi[:, :, :n_features] * real_steps[:, :, None]).sum(axis=1))
+            data.append(X_raw[positions][:, -1, :])   # last step = observation predicted
+            ids.append(window_ids[positions])
+            sets.append(np.full(len(positions), set_name))
+
+            n_done += 1
+            if n_done % 10 == 0 or n_done == n_samples_total:
+                print(f"  SHAP: {n_done}/{n_samples_total} samples explained "
+                      f"({(time.time() - start) / 60:.1f} min)")
+
+    return {'values': np.concatenate(values), 'data': np.concatenate(data),
+            'ids': np.concatenate(ids), 'sets': np.concatenate(sets),
+            'feature_names': list(feature_cols), 'base_value': base_value}
+
+
+def shap_explanation(shap_results, sets=None):
+    """A shap.Explanation of the results, for use with any shap plot (bar, scatter, ...).
+
+    sets: names of the DataFrames to include, e.g. ['test']; None = all.
+    """
+    import shap
+
+    keep = np.ones(len(shap_results['ids']), dtype=bool)
+    if sets is not None:
+        keep = np.isin(shap_results['sets'], sets)
+    return shap.Explanation(values=shap_results['values'][keep],
+                            base_values=np.full(keep.sum(), shap_results['base_value']),
+                            data=shap_results['data'][keep],
+                            feature_names=shap_results['feature_names'])
+
+
+def summarize_shap_results(shap_results):
+    """Rank features by mean |SHAP| over all explained windows, with spread across samples.
+
+    shap_results: output of compute_shap().
+
+    ranking has one row per feature, most important first:
+      mean_abs_shap        mean |SHAP| over every explained window, the usual
+                           SHAP global importance, in units of the response
+      sd_samples           standard deviation across samples of each sample's
+                           mean |SHAP|
+      rank_mean_samples,   mean and standard deviation of the feature's rank
+      rank_sd_samples      (1 = most important) across samples
+      mean_abs_shap_<set>  mean |SHAP| within each explained DataFrame (e.g.
+                           train, test), when there is more than one
+
+    The spreads are descriptive, not standard errors.
+
+    Returns a dict with the 'ranking' DataFrame and 'by_sample', one row per
+    (set, sample) holding that sample's mean |SHAP| per feature.
+    """
+    feature_names = shap_results['feature_names']
+    abs_values = pd.DataFrame(np.abs(shap_results['values']), columns=feature_names)
+    abs_values['set'] = shap_results['sets']
+    abs_values['id'] = shap_results['ids']
+
+    by_sample = abs_values.groupby(['set', 'id'])[feature_names].mean()
+    rank_by_sample = by_sample.rank(axis=1, ascending=False)
+
+    ranking = pd.DataFrame({
+        'mean_abs_shap': abs_values[feature_names].mean(),
+        'sd_samples': by_sample.std(ddof=1),
+        'rank_mean_samples': rank_by_sample.mean(),
+        'rank_sd_samples': rank_by_sample.std(ddof=1),
+    })
+    set_names = pd.unique(shap_results['sets'])
+    if len(set_names) > 1:
+        for set_name in set_names:
+            in_set = abs_values['set'] == set_name
+            ranking[f'mean_abs_shap_{set_name}'] = abs_values.loc[in_set, feature_names].mean()
+    ranking = ranking.sort_values('mean_abs_shap', ascending=False)
+    ranking.insert(0, 'rank', np.arange(1, len(ranking) + 1))
+    ranking.index.name = 'feature'
+
+    print(f"\n=== SHAP feature importance: {len(abs_values)} windows, "
+          f"{len(by_sample)} samples ({', '.join(set_names)}) ===")
+    print("  mean_abs_shap is in units of the response; sd_samples is the spread "
+          "across samples\n")
+    print(ranking.round(3).to_string())
+    return {'ranking': ranking, 'by_sample': by_sample}
+
+
+def plot_shap_beeswarm(shap_results, ranking=None, sets=None, max_display=None,
+                       title=None, xlabel='SHAP value (impact on predicted hip angle)',
+                       save_name='lstm_shap_beeswarm.png'):
+    """Beeswarm plot of the SHAP values from compute_shap().
+
+    Each dot is one explained window. Its position is the feature's SHAP value
+    for that prediction (summed over the window's timesteps) and its colour is
+    the feature's value at the observation being predicted.
+
+    ranking: the 'ranking' DataFrame from summarize_shap_results(). When given,
+    features are listed in its order; otherwise by mean |SHAP| of the dots.
+    sets:    names of the DataFrames to plot, e.g. ['test']; None = all.
+    """
+    import shap  # imported here so the rest of this module works without shap installed
+
+    explanation = shap_explanation(shap_results, sets)
+    feature_names = shap_results['feature_names']
+    if ranking is not None:
+        order = np.array([feature_names.index(name) for name in ranking.index])
+    else:
+        order = shap.Explanation.abs.mean(0)
+
+    # Draw on a new figure; otherwise shap draws on whatever figure is current
+    n_rows = min(max_display or len(feature_names), len(feature_names))
+    fig, ax = plt.subplots(figsize=(8, 0.5 * n_rows + 1.5))
+    shap.plots.beeswarm(explanation, order=order,
+                        max_display=max_display or len(feature_names),
+                        color_bar_label='Feature value at predicted step',
+                        ax=ax, plot_size=None, show=False)
+    set_label = ', '.join(sets) if sets is not None else ', '.join(pd.unique(shap_results['sets']))
+    ax.set_title(title or f'SHAP values of {len(explanation.values)} windows ({set_label})')
+    ax.set_xlabel(xlabel)
+
+    plt.tight_layout()
+    out_path = os.path.join('..', 'figures', save_name)
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    plt.savefig(out_path, dpi=150, bbox_inches='tight')
     plt.show()
