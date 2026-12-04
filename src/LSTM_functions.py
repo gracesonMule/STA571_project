@@ -425,6 +425,39 @@ def train_final_model(train_df, test_df, feature_cols, weights_fpath, hip, model
     return model, scaler, test_rmse
 
 
+def predict_observations(model, scaler, df, feature_cols, model_params,
+                         target_col=['True Hip Angle'], id_col='id', batch_size=1024):
+    """Predict the response for every observation of df.
+
+    df:     one row per observation, in the layout make_windows() takes (an id
+            column, feature columns, the response; time-ordered within each id).
+    scaler: the scaler returned by train_final_model().
+
+    Each observation is predicted from the window ending on it, so a sample's
+    first seq_len - 1 observations are predicted from padded windows.
+
+    Returns a Series of predictions with the same row order and index as df.
+    """
+    seq_len = list(model_params.values())[0]   # first entry, as cross_validate() unpacks it
+
+    # Unique row labels, so each window can be matched back to its row
+    positional = df.reset_index(drop=True)
+    windows = make_windows(df=positional, feature_cols=feature_cols, target_col=target_col,
+                           id_col=id_col, seq_len=seq_len, pad=True)
+    X, _, _ = windows_to_arrays(windows, seq_len, target_col, id_col)
+    X = torch.tensor(_scale(scaler, X))
+
+    device = next(model.parameters()).device
+    model.eval()
+    with torch.no_grad():
+        pred = torch.cat([model(X[i:i + batch_size].to(device)).cpu()
+                          for i in range(0, len(X), batch_size)]).squeeze(-1).numpy()
+
+    # Windows come grouped by sample; put the predictions back in df's row order
+    pred = pd.Series(pred, index=windows.index).reindex(positional.index)
+    return pd.Series(pred.to_numpy(), index=df.index, name='predicted')
+
+
 def summarize_cv_results(fold_results, n_folds=2):
     """Print and return mean/std of train and validation RMSE across all runs."""
     summary = {}
@@ -477,7 +510,7 @@ def plot_cv_boxplots(fold_results, n_folds=2, save_name='lstm_5x2cv_boxplot.png'
             ax.annotate(str(rep), (x, v), fontsize=6, xytext=(3, 0),
                         textcoords='offset points', va='center', alpha=0.7)
 
-    ax.set_title(f'{n_runs // n_folds}x{n_folds} CV RMSE ({n_runs} runs)')
+    ax.set_title("")
     ax.set_ylabel('RMSE')
     ax.grid(True, alpha=0.3)
 
@@ -486,6 +519,83 @@ def plot_cv_boxplots(fold_results, n_folds=2, save_name='lstm_5x2cv_boxplot.png'
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     plt.savefig(out_path, dpi=150)
     plt.show()
+
+
+def plot_step_prediction(model, scaler, df, step_id, feature_cols, model_params, hip='',
+                         target_col=['True Hip Angle'], id_col='id', step_col=None,
+                         x_col=None, save_name=None):
+    """Plot the predicted hip angle over the true hip angle for one step.
+
+    df:       the data holding the step, e.g. test_df, in the layout
+              make_windows() takes
+    step_id:  the value that identifies the step in step_col
+    hip:      side label for the title and axis, e.g. 'Left'
+    step_col: column that identifies steps. Defaults to id_col, i.e. one step
+              is one sample. If steps are parts of samples, pass their column:
+              predictions are still made over each whole sample, so every
+              observation keeps its full history.
+    x_col:    column for the x axis (e.g. a time column); defaults to the
+              observation number within the step
+
+    A sample's first seq_len - 1 observations are predicted from padded
+    windows, with less history; they are shaded.
+
+    Returns a DataFrame with the step's true and predicted values.
+    """
+    seq_len = list(model_params.values())[0]   # first entry, as cross_validate() unpacks it
+    step_col = step_col or id_col
+    target = target_col[0]
+
+    in_step = (df[step_col] == step_id).to_numpy()
+    if not in_step.any():
+        available = pd.unique(df[step_col]).tolist()
+        raise ValueError(f"No rows with {step_col} == {step_id!r}. "
+                         f"Available values include: {available[:10]}")
+
+    # Predict over the whole sample the step belongs to, then keep the step
+    sample_ids = pd.unique(df.loc[in_step, id_col])
+    if len(sample_ids) > 1:
+        raise ValueError(f"{step_col} == {step_id!r} occurs in {len(sample_ids)} samples. "
+                         f"Pass only one sample's rows, e.g. df[df['{id_col}'] == ...].")
+    in_samples = df[id_col].isin(sample_ids).to_numpy()
+    samples = df[in_samples]
+    predicted = predict_observations(model, scaler, samples, feature_cols, model_params,
+                                     target_col, id_col)
+    # Observations with fewer than seq_len - 1 earlier ones in their sample were padded
+    padded = (samples.groupby(id_col, sort=False).cumcount() < seq_len - 1).to_numpy()
+
+    keep = in_step[in_samples]
+    step = pd.DataFrame({'true': samples[target].to_numpy()[keep],
+                         'predicted': predicted.to_numpy()[keep]},
+                        index=samples.index[keep])
+    padded = padded[keep]
+    x = (samples[x_col].to_numpy()[keep] if x_col is not None
+         else np.arange(1, len(step) + 1))
+    rmse = np.sqrt(np.mean((step['predicted'] - step['true']) ** 2))
+
+    side = f'{hip} Hip'.strip()
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    # if padded.any():
+    #     n_padded = padded.sum()
+    #     x_end = x[n_padded] if n_padded < len(x) else x[-1]
+    #     ax.axvspan(x[0], x_end, color='grey', alpha=0.15,
+    #                label='Padded windows (less history)')
+    ax.plot(x, step['true'], color='black', linewidth=2, label='True')
+    ax.plot(x, step['predicted'], color='darkorange', linewidth=2, linestyle='--',
+            label='LSTM Prediction')
+
+    # ax.set_title(f'{side}, step {step_id}: RMSE = {rmse:.2f}')
+    ax.set_xlabel(x_col or 'Time step')
+    ax.set_ylabel(f'{side} Angle')
+    ax.legend()
+    ax.grid(True, alpha=0.3)
+
+    plt.tight_layout()
+    out_path = os.path.join('..', 'figures', save_name or f'{hip}_hip_lstm_step_{step_id}_prediction.png')
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    plt.savefig(out_path, dpi=150)
+    plt.show()
+    return step
 
 
 # ---------------------------------------------------------------------------
@@ -662,7 +772,7 @@ def summarize_shap_results(shap_results):
 
 
 def plot_shap_beeswarm(shap_results, ranking=None, sets=None, max_display=None,
-                       title=None, xlabel='SHAP value (impact on predicted hip angle)',
+                       title=None, xlabel='SHAP value',
                        save_name='lstm_shap_beeswarm.png'):
     """Beeswarm plot of the SHAP values from compute_shap().
 
