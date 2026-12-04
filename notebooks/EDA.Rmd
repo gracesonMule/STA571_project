@@ -1,0 +1,187 @@
+---
+title: "linear_model"
+output: html_document
+---
+
+
+```{r}
+library(tidyverse)
+library(tidyr)
+library(ggplot2)
+library(corrplot)
+library(GGally)
+library(dplyr)
+library(R.utils)
+```
+
+# Loading Data
+
+```{r}
+data_path <- file.path('..', 'data', 'raw', 'test', 'testingDataLeftHipAngle.csv')
+test_left_hip <- read.csv(data_path)
+test_left_hip <- test_left_hip %>% 
+  filter(if_any(everything(), ~ .x > -20))
+
+head(test_left_hip)
+```
+
+```{r}
+data_path <- file.path('..', 'data', 'raw', 'train', 'trainingDataLeftHipAngle.csv')
+train_left_hip <- read.csv(data_path)
+train_left_hip <- train_left_hip %>% 
+  filter(if_any(everything(), ~ .x > -20))
+
+head(train_left_hip)
+```
+
+```{r}
+left_hip_data <- rbind(test_left_hip, train_left_hip)
+printf("Total number observations in left hip data: %d\n", nrow(left_hip_data))
+printf("Total number observations in left hip training data: %d", nrow(train_left_hip))
+```
+
+
+```{r}
+data_path <- file.path('..', 'data', 'raw', 'test', 'testingDataRightHipAngle.csv')
+test_right_hip <- read.csv(data_path)
+test_right_hip <- test_right_hip %>% 
+  filter(if_any(everything(), ~ .x > -20))
+
+
+data_path <- file.path('..', 'data', 'raw', 'train', 'trainingDataRightHipAngle.csv')
+train_right_hip <- read.csv(data_path)
+train_right_hip <- train_right_hip %>% 
+  filter(if_any(everything(), ~ .x > -20))
+
+right_hip_data <- rbind(test_right_hip, train_right_hip)
+
+printf("Total number observations in right hip data: %d\n", nrow(right_hip_data))
+printf("Total number observations in right hip training data: %d", nrow(train_right_hip))
+```
+
+# Correlation Plots
+## Left hip
+
+```{r}
+pdf(file = "../figures/EDA/left_hip_correlation_plot.pdf", width = 7, height = 7)
+
+cormat <- cor(left_hip_data)
+corrplot(cormat, type = "upper", order = "hclust", 
+         tl.col = "black", tl.srt = 45)
+
+dev.off()
+```
+
+## Right Hip
+```{r}
+pdf(file = "../figures/EDA/right_hip_correlation_plot.pdf", width = 7, height = 7)
+
+cormat <- cor(right_hip_data)
+corrplot(cormat, type = "upper", order = "hclust", 
+         tl.col = "black", tl.srt = 45)
+
+dev.off()
+```
+
+# Histograms
+```{r}
+plot_histograms <- function(df, name, bins = 20, ncol = 3) {
+  df_long <- pivot_longer(df, everything(), names_to = "variable", values_to = "value")
+  clean_names <- gsub(".", " ", names(df), fixed = TRUE)
+  df_long$variable <- factor(gsub(".", " ", df_long$variable, fixed = TRUE),
+                             levels = clean_names)
+
+  p <- ggplot(df_long, aes(x = value)) +
+    geom_histogram(bins = bins, fill = "steelblue", color = "black") +
+    facet_wrap(~ variable, scales = "free", ncol = ncol) +
+    labs(title = "", x = NULL, y = "Count") +
+    theme_bw()
+
+  out_dir <- file.path("..", "figures", "EDA")
+  dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+  out_file <- file.path(out_dir, paste0(name, "_histograms.pdf"))
+  ggsave(out_file, plot = p, width = 10, height = 6)
+
+  invisible(p)
+}
+```
+
+## Left Hip
+```{r}
+plot_histograms(df=left_hip_data, name="left_hip")
+```
+
+
+## Right Hip
+```{r}
+plot_histograms(df=right_hip_data, name="right_hip")
+```
+
+# Scatter Plots
+
+```{r}
+plot_scatter <- function(df, name, response = "True.Hip.Angle", ncol = 2) {
+  if (!response %in% names(df)) stop("Column '", response, "' not found in the data frame.")
+  predictors <- setdiff(names(df), response)
+
+  df_long <- pivot_longer(df, all_of(predictors), names_to = "variable", values_to = "value")
+  clean_names <- gsub(".", " ", predictors, fixed = TRUE)
+  df_long$variable <- factor(gsub(".", " ", df_long$variable, fixed = TRUE), levels = clean_names)
+  response_label <- gsub(".", " ", response, fixed = TRUE)
+
+  p <- ggplot(df_long, aes(x = value, y = .data[[response]])) +
+    geom_point(alpha = 0.6, color = "steelblue") +
+    facet_wrap(~ variable, scales = "free_x", ncol = ncol) +
+    labs(title = "", x = NULL, y = response_label) +
+    theme_bw()
+
+  out_dir <- file.path("..", "figures", "EDA")
+  dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+  ggsave(file.path(out_dir, paste0(name, "_scatterplots.pdf")), p, width = 9, height = 7)
+  invisible(p)
+}
+```
+
+## Left Hip
+
+```{r}
+plot_scatter(df=left_hip_data, name="left_hip")
+```
+
+
+## Right Hip
+
+```{r}
+plot_scatter(df=right_hip_data, name="right_hip")
+```
+
+
+```{r}
+model <- lm(data=train_left_hip, formula = True.Hip.Angle~Percent.Gait+I(Percent.Gait^2))
+```
+
+
+```{r}
+summary(model)
+```
+
+```{r}
+pred <- predict(model, newdata = train_left_hip, interval = "confidence", level = 0.95)
+newdat <- cbind(train_left_hip, pred)
+
+ggplot(newdat, aes(Percent.Gait, True.Hip.Angle)) +
+  geom_point(alpha = 0.25, size = 1) +
+  geom_ribbon(data = newdat,
+              aes(x = Percent.Gait, ymin = lwr, ymax = upr),
+              inherit.aes = FALSE, fill = "steelblue", alpha = 0.3) +
+  geom_line(data = newdat,
+            aes(x = Percent.Gait, y = fit),
+            inherit.aes = FALSE, colour = "steelblue", linewidth = 1) +
+  labs(x = "Gait cycle (%)", y = "Hip angle (deg)") +
+  theme_minimal()
+```
+
+```{r}
+head(newdat)
+```
+
