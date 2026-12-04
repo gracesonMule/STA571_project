@@ -31,13 +31,37 @@ head(train_left_hip)
 ```
 
 ```{r}
-cormat <- cor(train_left_hip)
+left_hip_data <- rbind(test_left_hip, train_left_hip)
+print(nrow(left_hip_data))
+```
+
+
+```{r}
+data_path <- file.path('..', 'data', 'raw', 'test', 'testingDataRightHipAngle.csv')
+test_right_hip <- read.csv(data_path)
+test_right_hip <- test_right_hip %>% 
+  filter(if_any(everything(), ~ .x > -20))
+
+
+data_path <- file.path('..', 'data', 'raw', 'train', 'trainingDataRightHipAngle.csv')
+train_right_hip <- read.csv(data_path)
+train_right_hip <- train_right_hip %>% 
+  filter(if_any(everything(), ~ .x > -20))
+
+right_hip_data <- rbind(test_right_hip, train_right_hip)
+
+print(nrow(right_hip_data))
+```
+
+
+```{r}
+cormat <- cor(left_hip_data)
 corrplot(cormat, type = "upper", order = "hclust", 
          tl.col = "black", tl.srt = 45)
 ```
 
 ```{r message=FALSE, warning=FALSE}
-ggpairs(train_left_hip)
+ggpairs(left_hip_data)
 ```
 
 ```{r}
