@@ -83,6 +83,79 @@ corrplot(cormat, type = "upper", order = "hclust",
 dev.off()
 ```
 
+# Correlation Matrices
+
+```{r}
+corr_table <- function(df, hip, caption, digits = 2, fit_width = FALSE) {
+  cm <- cor(df, use = "pairwise.complete.obs")
+
+  # Replace "." with a space, then escape characters that LaTeX treats as special
+  vars <- gsub(".", " ", colnames(cm), fixed = TRUE)
+  vars <- gsub("([&%$#_{}])", "\\\\\\1", vars)
+  n <- length(vars)
+
+  # Format the numbers and blank out everything below the diagonal
+  cells <- formatC(cm, format = "f", digits = digits)
+  cells[lower.tri(cells)] <- ""
+
+  # Column headers: put each word on its own line so the columns stay narrow
+  stacked <- vapply(strsplit(vars, " "), function(words) {
+    paste0("\\shortstack{", paste(words, collapse = " \\\\ "), "}")
+  }, character(1))
+  header <- paste0(" & ", paste(stacked, collapse = " & "), " \\\\")
+  rows <- vapply(seq_len(n), function(i) {
+    paste0(vars[i], " & ", paste(cells[i, ], collapse = " & "), " \\\\")
+  }, character(1))
+
+  tabular <- c(
+    paste0("\\begin{tabular}{l", strrep("r", n), "}"),
+    "\\hline",
+    header,
+    "\\hline",
+    rows,
+    "\\hline",
+    "\\end{tabular}"
+  )
+  # Last resort: shrink the whole table to the page width (needs \usepackage{graphicx})
+  if (fit_width) {
+    tabular <- c("\\resizebox{\\textwidth}{!}{%", tabular, "}")
+  }
+
+  tex <- c(
+    "\\begin{table}[ht]",
+    "\\centering",
+    "\\small",
+    "\\setlength{\\tabcolsep}{4pt}",
+    paste0("\\caption{", caption, "}"),
+    paste0("\\label{tab:", hip, "_hip_corr}"),
+    tabular,
+    "\\end{table}"
+  )
+
+  out_dir <- file.path("..", "figures", "EDA")
+  dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+  out_file <- file.path(out_dir, paste0(hip, "_hip_corr_table.tex"))
+  writeLines(tex, out_file)
+
+  cat(tex, sep = "\n")   # display in the console
+  message("Saved: ", out_file)
+
+  invisible(tex)
+}
+
+```
+
+## Left Hip
+```{r}
+corr_table(left_hip_data, hip = "left", caption = "Correlations between left hip variables.")
+```
+
+
+```{r}
+corr_table(right_hip_data, hip = "right", caption = "Correlations between right hip variables.")
+```
+
+
 # Histograms
 ```{r}
 plot_histograms <- function(df, name, bins = 20, ncol = 3) {
