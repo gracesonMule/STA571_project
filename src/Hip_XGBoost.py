@@ -1,4 +1,4 @@
-"""Run the LSTM-aligned XGBoost experiment from the project root."""
+"""Run the XGBoost model from the project root."""
 from pathlib import Path
 import argparse
 from src.hip_xgb_utils import PARAMS, FEATURES, run_hip
