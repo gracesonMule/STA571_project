@@ -1,0 +1,268 @@
+\DocumentMetadata{
+  lang=en-US,
+  pdfstandard=ua-1,
+  testphase={phase-III,math,block,table,title}
+}
+\tagpdfsetup{table/header-rows={1}}
+
+\documentclass[11pt]{article}
+
+\usepackage[letterpaper,margin=1.0in]{geometry}
+\usepackage{amsmath,amsthm,amssymb}
+\usepackage{mathtools}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{setspace}
+\usepackage{multirow}
+\usepackage{booktabs}
+\usepackage{comment}
+\usepackage{dsfont}
+\usepackage{lmodern}
+\usepackage{unicode-math}
+\usepackage{authblk}
+\usepackage{lineno}
+\usepackage{url}
+\usepackage{appendix}
+\usepackage{natbib}
+\usepackage{tabularx}
+\usepackage{cancel}
+\usepackage{supertabular}
+\usepackage[flushleft]{threeparttable}
+\usepackage{hyperref}
+\usepackage{caption}
+\captionsetup[figure]{labelfont={sf},font={small}}
+\captionsetup[table]{labelfont={sf},font={small}}
+
+\bibpunct{(}{)}{;}{a}{}{,}
+
+\def\T{{\mathrm{\scriptscriptstyle T}}}
+\def\spacingset#1{\renewcommand{\baselinestretch}{#1}\small\normalsize}
+% \graphicspath{{./Figures/}}
+
+\definecolor{magenta-dark}{RGB}{140,0,140}      % High contrast
+\definecolor{magenta-medium}{RGB}{200,0,200}
+\definecolor{magenta-light}{RGB}{255,0,255}
+
+\hypersetup{
+  pdftitle     = {STA 571 Project Paper Template},
+  pdflang      = en-US,
+  colorlinks   = true,
+  linkcolor    = blue,
+  urlcolor     = blue,
+  filecolor    = magenta,      
+  pdfnewwindow = true,
+}      
+
+%\linenumbers
+\spacingset{1.2}
+
+\renewcommand*{\Authsep}{, }
+\renewcommand*{\Authand}{\authorcr}             % \renewcommand*{\Authand}{, }
+\renewcommand*{\Authands}{, }
+\renewcommand*{\Affilfont}{\small\normalfont}
+
+%\setlength{\authorsep}{2em}
+\setlength{\affilsep}{1.6em}                    % set the space between author and affiliation
+\setlength{\bibsep}{3pt}
+
+\title{\textbf{Project Title}\vspace{6pt}}      % Project title in this line
+
+\author[1]{Author One}
+\author[1]{Author Two}
+\author[1,2]{Author Three}
+
+\affil[1]{Department of Mathematics and Statistics, Northern Arizona University, Flagstaff, AZ 86011}
+\affil[2]{Division 2, Institution 2, City 2, State 2 Zip 2, Country 2}
+
+\date{\today}
+
+%------------------------------------------------------------------------------%
+\begin{document}
+%------------------------------------------------------------------------------%
+
+\maketitle
+
+\begin{abstract}
+Each student will work as part of a three‑person group to complete a research project centered on a topic of shared interest that meaningfully incorporates time series analysis methods covered in the course. The selected topic should maintain an appropriate balance between rigor and feasibility, challenging enough to promote substantial learning, yet manageable within the timeframe of the semester. This template outlines the required format for the STA 571 course project paper and provides guidance for preparing a clear, well-structured report. In addition, this template includes essential \LaTeX~commands for mathematical expressions, tables, graphics, and references. Students must follow this formatting structure for their final project paper, regardless of whether they write the report in \LaTeX~or \textsf{Microsoft Word}. The completed course project paper is due on \textbf{\color{magenta-medium}Thursday, December 10, at 10 am}.
+\end{abstract}
+
+\vspace{12pt}
+\noindent
+\textbf{Keywords}: Keyword one; Keyword two; Keyword three; Keyword four.
+
+% \newpage
+\spacingset{1.2}
+
+%------------------------------------------------------------------------------%
+\section{Introduction}
+%------------------------------------------------------------------------------%
+
+Each group is responsible for conducting independent research, writing a formal research paper, and delivering an oral presentation that summarizes their work and main findings. This introduction section should articulate the motivation for the course project and provide a concise overview of the key literature relevant to the selected topic. It must clearly define the project’s objectives and outline the methods employed to achieve them.
+
+The research paper should be prepared using a word processor such as \LaTeX~(preferred) or \textsf{Microsoft Word} (if \LaTeX~will not be used in your future work) and submitted as a \textsf{PDF} file via \textsf{Canvas}. The paper should follow the format outlined in this template, which is widely used in the sciences. A \LaTeX~template is available on \textsf{Canvas}. If you do not wish to install \LaTeX~on your computer, you can use it online at \textsf{https://www.overleaf.com/}. The main text of the project paper should be {\color{magenta-medium}10--12 single-spaced pages} including tables, but excluding figures, the references, and the appendix. The completed project paper is due on \textbf{\color{magenta-medium}Thursday, December 10, at 10 am}.
+
+For citing sources in \LaTeX, use the \verb"\cite" command: \cite{Shumway:Stoffer:2017} introduced time series analysis methods. For journal articles, cite them similarly: \cite{Chen:Wu:2008} studied an estimation method in dynamic models. If you prefer citations in parentheses, use \verb"\citep": The Durbin-Levinson Algorithm is explained in the literature \citep{Shumway:Stoffer:2017}. Refer to the citation commands in the reference file \verb"Project_references.bib" to maintain a consistent style.
+
+This template proceeds as follows. Section 2 describes the dataset and the data collection process, including its source, key characteristics, and potential limitations. Section 3 outlines the data analysis approach, providing sufficient detail for reproducibility. When nonstandard methods are used, additional explanations and formulas should be included. Section 4 presents numerical findings, including tables, plots, and figures. Only results discussed in the following section should be included. Section 5 summarizes the main findings, interprets them within the broader context of the study, discusses limitations, and suggests directions for future research.
+
+%------------------------------------------------------------------------------%
+\section{The Data}
+%------------------------------------------------------------------------------%
+
+This section provides a detailed explanation of the dataset used for the project. It should describe the data collection methods, including the source of the data, how it was gathered, and any preprocessing steps taken. Additionally, it is important to discuss any potential limitations of the dataset, such as missing values, biases, or constraints that may affect the analysis. If applicable, include summary statistics and visual representations of the data, such as tables or figures (e.g., Figure~\ref{f:data}). These summaries help illustrate key characteristics of the dataset, such as central tendencies, distributions, and correlations. Clearly explain the dataset in as much detail as possible, ensuring that readers understand its structure and relevance to the research objectives.
+
+\vspace{-1mm}
+\begin{figure}[!ht]
+\centerline{\includegraphics[width=0.525\linewidth,alt={Skin cancer mortality vs latitude of the central location of the state}]{fig_slr-scatterplot1.pdf}
+}
+\vspace{-4mm}
+\caption{Skin cancer mortality vs. latitude of the central location of the state}
+\label{f:data}
+\end{figure}
+
+%------------------------------------------------------------------------------%
+\section{Methods}
+%------------------------------------------------------------------------------%
+
+This section should describe the models and data analysis methods used in the project. The write-up should provide sufficient details to allow others to reproduce the results by following the methodology outlined. If the project involves nonstandard analysis methods, additional details should be provided, including descriptions and relevant formulas. Any assumptions made in the analysis should also be stated clearly.
+
+If a simple linear regression model is used, specify it as follows:
+\begin{align}
+ y_i
+ &=\beta_0+\beta_1 x_i+\epsilon_i, \label{e:slr} \\
+ \varepsilon_i
+ &\sim \mbox{N}(0,\sigma^2). \nonumber
+\end{align}
+In (\ref{e:slr}), $\beta_0$ represents the intercept, and $\beta_1$ denotes the regression coefficient for the predictor $x$ on the response $y$. The term $\sigma^2$ represents the unknown variance of the error term $\epsilon$.
+
+For a multiple regression model, provide a full specification:
+\begin{equation*}
+ y_i=\beta_0+\beta_{1}x_{i1}+\beta_{2}x_{i2}+\cdots+\beta_{p}x_{ip}+\epsilon_i.
+\end{equation*}
+Only include equation numbering for expressions referenced in the paper.
+
+For data analysis, use \textsf{R} \citep{R:2026}, ensuring that the methods and code used are well-documented to facilitate reproducibility.
+
+%------------------------------------------------------------------------------%
+\section{Results}
+%------------------------------------------------------------------------------%
+
+This section presents the numerical and graphical results of the analysis. Findings should be summarized using tables, plots, and figures, with clear interpretations provided in the context of the study. Ensure that results included in this section align with the conclusions drawn in the final discussion. Avoid presenting unnecessary findings and focus only on those relevant to the study's objectives. Interpret all results in the context of the research question, emphasizing key takeaways.
+
+If an ANOVA table is needed, Table~\ref{t:anova} summarizes the results of a one-way ANOVA analysis. Briefly interpret its contents, highlighting key insights such as statistical significance and variation between and within groups.
+
+\begin{table}[!ht]
+\caption{ANOVA table for the one-way ANOVA analysis}
+\label{t:anova}
+\vspace{-3mm}
+\begin{center}
+\begin{tabular}{lccccc}
+\hline
+ Source of Variation & SS     & df & MS     & F       & $p$-value \\
+\hline
+ Between Groups      & 0.2766 &  2 & 0.1383 & 16.9718 & 0.0003    \\
+ Within Groups       & 0.0978 & 12 & 0.0082 &         &           \\
+\hline
+ Total               & 0.3744 & 14 &        &         &           \\
+\hline
+\end{tabular}
+\end{center}
+\end{table}
+
+Figure~\ref{f:lsfit} displays the regression fit. Provide an explanation of the figure, discussing any notable characteristics such as trends, outliers, or patterns in the data.
+
+\vspace{-2mm}
+\begin{figure}[!ht]
+\centerline{\includegraphics[width=0.485\linewidth,alt={fitted model}]{fig_slr-modelfit.pdf}
+            \includegraphics[width=0.485\linewidth,alt={residual vs latitude}]{fig_slr-modelrsd2.pdf}
+}
+\vspace{-4mm}
+\caption{Linear model fit (left) and residual plot (right) for the regression model}
+\label{f:lsfit}
+\end{figure}
+
+%------------------------------------------------------------------------------%
+\section{Conclusions and Discussion}
+%------------------------------------------------------------------------------%
+
+This section summarizes the key findings of the study and interprets the results in a broader context. Discuss how the findings relate to the original research objectives and highlight any significant insights gained from the analysis. The discussion should provide a well-rounded interpretation of the study, emphasizing both its contributions and areas for further investigation.
+
+Address the limitations of the study, such as data constraints, potential biases, or assumptions made in the analysis. Acknowledge any factors that may affect the generalizability of the results. Additionally, if applicable, suggest possible extensions for future research. This could include exploring alternative models, incorporating additional variables, or applying the methodology to different datasets or contexts.
+
+%------------------------------------------------------------------------------%
+\section*{Acknowledgements}
+%------------------------------------------------------------------------------%
+
+The Acknowledgments section is an optional but recommended component of the project paper. It provides an opportunity for your group to formally recognize individuals or organizations that contributed to the successful completion of your work.
+
+%------------------------------------------------------------------------------%
+% References
+%------------------------------------------------------------------------------%
+\spacingset{1.2}
+
+\bibliographystyle{apalike}
+\bibliography{Project_references}
+
+%------------------------------------------------------------------------------%
+\appendix
+%------------------------------------------------------------------------------%
+\section*{Appendix}
+
+\subsection*{A.1 Analysis details and model diagnostics}
+
+This section provides further details on the data analysis, including model diagnostics and any additional information necessary to support the findings. It is essential to ensure that the chosen models are appropriate and that their assumptions hold. Include model diagnostics such as residual plots, normality checks, and goodness-of-fit measures.
+
+Additionally, provide any details necessary to replicate the analysis, including descriptions of specific techniques or transformations applied to the data. Any findings that support or clarify the main results should be documented here. By including these details, this section ensures transparency and reproducibility, reinforcing the robustness of the study's conclusions.
+
+\subsection*{A.2 Key R scripts for time series analysis}
+
+This section provides a structured and well-documented version of the main \textsf{R} scripts used for time series analysis. Rather than copying and pasting the entire code, only the essential parts relevant to time series modeling and analysis are included.
+
+{\footnotesize
+\begin{verbatim}
+# Load necessary libraries
+library(tseries)
+library(forecast)
+library(ggplot2)
+
+# Load dataset
+data <- read.csv("timeseries_data.csv")
+
+# Convert to time series object
+x.t <- ts( data$value, start=c(2000,1), freq=12 ) # Example: Monthly data starting from 2000
+
+# Plot the time series
+autoplot( x.t ) +
+  ggtitle( "Time Series Data" ) +
+  xlab("Year") + ylab("Value") +
+  theme_minimal()
+
+# Plot ACF and PACF
+par(mfrow = c(1,2))
+acf( x.t, main = "Sample ACF of Monthly Time Series")
+pacf( x.t, main = "Sample PACF of Monthly Time Series")
+
+# Fit an ARIMA model
+fit_101 <- arima( x.t, order=c(1,0,1), include.mean=TRUE )
+
+# Summary of the model
+summary( fit_101 )
+
+# Check residuals
+w.t <- fit_101$resid
+
+# Forecast next 12 values
+forecast_values <- forecast( fit_101, h=12 )
+
+# Plot forecast
+autoplot( forecast_values ) +
+  ggtitle( "Forecasted Values" ) +
+  xlab("Year") + ylab("Predicted Value") +
+  theme_minimal()
+\end{verbatim}
+}
+
+
+%-----------------------------------------------------------------------------%
+\end{document}
+%-----------------------------------------------------------------------------%
