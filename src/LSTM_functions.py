@@ -492,7 +492,7 @@ def _boxplot(ax, data, tick_labels):
         return ax.boxplot(data, labels=tick_labels)
 
 
-def plot_cv_boxplots(fold_results, n_folds=2, save_name='lstm_5x2cv_boxplot.png'):
+def plot_cv_boxplots(fold_results, n_folds=2, save_name='lstm_5x2cv_boxplot.pdf'):
     """Box plot of train vs validation RMSE across all runs, points labelled by repetition."""
     train_rmse = [r['train_rmse'] for r in fold_results]
     val_rmse = [r['val_rmse'] for r in fold_results]
@@ -515,7 +515,7 @@ def plot_cv_boxplots(fold_results, n_folds=2, save_name='lstm_5x2cv_boxplot.png'
     ax.grid(True, alpha=0.3)
 
     plt.tight_layout()
-    out_path = os.path.join('..', 'figures', save_name)
+    out_path = os.path.join('..', 'figures', 'LSTM_plots', save_name)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     plt.savefig(out_path, dpi=150)
     plt.show()
@@ -591,7 +591,7 @@ def plot_step_prediction(model, scaler, df, step_id, feature_cols, model_params,
     ax.grid(True, alpha=0.3)
 
     plt.tight_layout()
-    out_path = os.path.join('..', 'figures', save_name or f'{hip}_hip_lstm_step_{step_id}_prediction.png')
+    out_path = os.path.join('..', 'figures', 'LSTM_plots', save_name or f'{hip}_hip_lstm_step_{step_id}_prediction.pdf')
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     plt.savefig(out_path, dpi=150)
     plt.show()
@@ -773,7 +773,7 @@ def summarize_shap_results(shap_results):
 
 def plot_shap_beeswarm(shap_results, ranking=None, sets=None, max_display=None,
                        title=None, xlabel='SHAP value',
-                       save_name='lstm_shap_beeswarm.png'):
+                       save_name='lstm_shap_beeswarm.pdf'):
     """Beeswarm plot of the SHAP values from compute_shap().
 
     Each dot is one explained window. Its position is the feature's SHAP value
@@ -805,7 +805,7 @@ def plot_shap_beeswarm(shap_results, ranking=None, sets=None, max_display=None,
     ax.set_xlabel(xlabel)
 
     plt.tight_layout()
-    out_path = os.path.join('..', 'figures', save_name)
+    out_path = os.path.join('..', 'figures', 'LSTM_plots', save_name)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     plt.savefig(out_path, dpi=150, bbox_inches='tight')
     plt.show()
