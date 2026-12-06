@@ -1,0 +1,220 @@
+---
+title: "linear_model"
+author: "Graceson Mule"
+date: "`r Sys.Date()`"
+output: pdf_document
+---
+
+```{r}
+library(tidyverse)
+library(tidyr)
+library(ggplot2)
+library(corrplot)
+library(GGally)
+library(dplyr)
+library(R.utils)
+```
+
+# Load Data
+
+```{r}
+add_id <- function(df, start = 0, marker = -25) {
+  # TRUE for rows where every value equals the marker
+  is_marker <- rowSums(df == marker, na.rm = TRUE) == ncol(df)
+
+  # Each marker row starts a new sample
+  id <- cumsum(is_marker)
+
+  # If the data doesn't begin with a marker row, the first rows still count as a sample
+  if (!is_marker[1]) id <- id + 1
+
+  out <- df[!is_marker, , drop = FALSE]
+  out <- cbind(id = id[!is_marker] + start, out)
+  rownames(out) <- NULL
+  out
+}
+
+add_ids <- function(train_df, test_df, marker = -25) {
+  test_out <- add_id(test_df, start = 0, marker = marker)
+  last_test_id <- max(test_out$id)
+  train_out <- add_id(train_df, start = last_test_id, marker = marker)
+  
+  list(train = train_out, test = test_out)
+}
+```
+
+
+```{r}
+data_path <- file.path('..', 'data', 'raw', 'test', 'testingDataLeftHipAngle.csv')
+test_left_hip <- read.csv(data_path)
+
+data_path <- file.path('..', 'data', 'raw', 'train', 'trainingDataLeftHipAngle.csv')
+train_left_hip <- read.csv(data_path)
+
+left_hip_data <- add_ids(train_left_hip, test_left_hip)
+train_left_hip <- left_hip_data$train
+test_left_hip <- left_hip_data$test
+
+
+data_path <- file.path('..', 'data', 'raw', 'test', 'testingDataRightHipAngle.csv')
+test_right_hip <- read.csv(data_path)
+
+data_path <- file.path('..', 'data', 'raw', 'train', 'trainingDataRightHipAngle.csv')
+train_right_hip <- read.csv(data_path)
+
+right_hip_data <- add_ids(train_right_hip, test_right_hip)
+train_right_hip <- right_hip_data$train
+test_right_hip <- right_hip_data$test
+```
+
+# Fit models
+
+```{r}
+# Fourier regression of the response on percent of gait cycle
+#
+#   y = a0 + sum_{j=1}^{k} [ a_j cos(2*pi*j*x / P) + b_j sin(2*pi*j*x / P) ] + error
+fourier_formula <- function(k, x, y, period) {
+  xb <- paste0("`", x, "`")
+  yb <- paste0("`", y, "`")
+
+  if (k == 0) {
+    rhs <- "1"  # intercept only
+  } else {
+    terms <- unlist(lapply(seq_len(k), function(j) {
+      c(sprintf("cos(2 * pi * %d * %s / %g)", j, xb, period),
+        sprintf("sin(2 * pi * %d * %s / %g)", j, xb, period))
+    }))
+    rhs <- paste(terms, collapse = " + ")
+  }
+
+  as.formula(paste(yb, "~", rhs))
+}
+
+
+# Fit a Fourier regression with k harmonics
+fit_fourier <- function(df, k, x = "Percent.Gait", y = "True.Hip.Angle", period = 100) {
+  missing_cols <- setdiff(c(x, y), names(df))
+  if (length(missing_cols) > 0) {
+    stop("Column(s) not found: ", paste(missing_cols, collapse = ", "))
+  }
+  if (k < 0 || k != round(k)) stop("k must be a non-negative whole number.")
+
+  lm(fourier_formula(k, x, y, period), data = df)
+}
+
+
+# Choose the number of harmonics by forward selection with BIC
+select_harmonics <- function(df, k_max = 10, x = "Percent.Gait", y = "True.Hip.Angle",
+                             period = 100) {
+  best_k   <- 0
+  best_fit <- fit_fourier(df, 0, x, y, period)
+  best_bic <- BIC(best_fit)
+  history  <- data.frame(k = 0, n_params = 1, BIC = best_bic)
+
+  for (k in seq_len(k_max)) {
+    fit <- fit_fourier(df, k, x, y, period)
+    bic <- BIC(fit)
+    history <- rbind(history, data.frame(k = k, n_params = 2 * k + 1, BIC = bic))
+
+    if (bic < best_bic) {
+      best_k   <- k
+      best_fit <- fit
+      best_bic <- bic
+    } else {
+      break  # adding this harmonic did not improve BIC
+    }
+  }
+
+  history$delta_BIC <- history$BIC - min(history$BIC)
+  print(history, row.names = FALSE)
+  message("Selected k = ", best_k, " harmonic(s)",
+          if (best_k == k_max) " (reached k_max; consider increasing it)" else "")
+
+  invisible(list(k = best_k, model = best_fit, history = history))
+}
+```
+
+## Left Hip Model
+
+```{r}
+res <- select_harmonics(train_left_hip, k_max = 10)
+```
+
+```{r}
+left_model <- fit_fourier(train_left_hip, 3)
+summary(left_model)
+```
+
+## Right Hip Model
+
+```{r}
+res <- select_harmonics(train_right_hip, k_max = 10)
+```
+
+```{r}
+right_model <- fit_fourier(train_right_hip, 5)
+summary(right_model)
+```
+
+# Model Predictions
+
+```{r}
+# Predict one step of the test set with a prediction interval
+predict_step <- function(model, test_df, id, level = 0.95) {
+  step_df <- test_df[test_df$id == id, , drop = FALSE]
+  if (nrow(step_df) == 0) stop("No rows in test_df with id == ", id)
+
+  pred <- predict(model, newdata = step_df, interval = "prediction", level = level)
+  cbind(step_df, as.data.frame(pred))
+}
+
+
+# Plot predictions and prediction interval over the true response for one step
+plot_prediction <- function(pred_df, hip, id,
+                            x = "Percent.Gait", y = "True.Hip.Angle",
+                            x_lab = "Percent Gait (%)", y_lab = "Hip Angle",
+                            level = 0.95) {
+  pred_df  <- pred_df[order(pred_df[[x]]), ]
+  pi_label <- paste0(level * 100, "% prediction interval")
+
+  p <- ggplot(pred_df, aes(x = .data[[x]])) +
+    geom_ribbon(aes(ymin = lwr, ymax = upr, fill = pi_label), alpha = 0.3) +
+    geom_line(aes(y = fit, color = "Predicted"), linewidth = 0.8) +
+    geom_point(aes(y = .data[[y]], color = "True"), size = 1) +
+    scale_fill_manual(values = setNames("steelblue", pi_label), name = NULL) +
+    scale_color_manual(values = c(Predicted = "steelblue4", True = "black"), name = NULL) +
+    # Show a line for "Predicted" and a point for "True" in the legend
+    guides(color = guide_legend(override.aes = list(linetype = c("solid", "blank"),
+                                                    shape = c(NA, 16)))) +
+    labs(x = x_lab, y = y_lab) +
+    theme_bw() +
+    theme(legend.position = "bottom")
+
+  out_dir <- file.path("..", "figures", "linear_model_predictions")
+  dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+  out_file <- file.path(out_dir, paste0(hip, "_", id, "_prediction.pdf"))
+
+  ggsave(out_file, plot = p, width = 7, height = 4.5)
+  message("Saved: ", out_file)
+
+  invisible(p)
+}
+```
+
+## Left Hip Predictions
+
+```{r}
+left_id = 1
+left_pred <- predict_step(left_model, test_left_hip, id = left_id)
+plot_prediction(left_pred, hip = "left", id = left_id)
+```
+
+
+## Right Hip Predictions
+
+```{r}
+right_id = 1
+right_pred <- predict_step(right_model, test_right_hip, id = right_id)
+plot_prediction(right_pred, hip = "right", id = right_id)
+```
+
