@@ -13,6 +13,7 @@ library(corrplot)
 library(GGally)
 library(dplyr)
 library(R.utils)
+library(lindia)
 ```
 
 # Load Data
@@ -201,20 +202,92 @@ plot_prediction <- function(pred_df, hip, id,
 }
 ```
 
-## Left Hip Predictions
+```{r}
+# Root mean square error of the model's predictions on the test set
+test_rmse <- function(model, test_df, y = "True.Hip.Angle", by_id = FALSE) {
+  if (!y %in% names(test_df)) stop("Column '", y, "' not found in test_df.")
+
+  pred  <- predict(model, newdata = test_df)
+  resid <- test_df[[y]] - pred
+  rmse  <- sqrt(mean(resid^2, na.rm = TRUE))
+
+  cat("Test RMSE:", round(rmse, 3), "\n")
+  if (!by_id) return(invisible(rmse))
+
+  per_step <- data.frame(
+    id   = unique(test_df$id),
+    RMSE = sapply(split(resid, test_df$id)[as.character(unique(test_df$id))],
+                  function(r) sqrt(mean(r^2, na.rm = TRUE)))
+  )
+  print(per_step, row.names = FALSE)
+
+  invisible(list(rmse = rmse, by_id = per_step))
+}
+```
+
+
+## Left Hip Single Prediction
 
 ```{r}
-left_id = 1
+left_id = 2
 left_pred <- predict_step(left_model, test_left_hip, id = left_id)
 plot_prediction(left_pred, hip = "left", id = left_id)
 ```
 
-
-## Right Hip Predictions
+## Left Hip RMSE
 
 ```{r}
-right_id = 1
+test_rmse(left_model, test_left_hip)                # Test RMSE: ...
+test_rmse(left_model, test_left_hip, by_id = TRUE)  # also prints the RMSE of each step
+```
+
+
+## Right Hip Single Prediction
+
+```{r}
+right_id = 2
 right_pred <- predict_step(right_model, test_right_hip, id = right_id)
 plot_prediction(right_pred, hip = "right", id = right_id)
+```
+
+## Right Hip RMSE
+
+```{r}
+test_rmse(right_model, test_right_hip)                # Test RMSE: ...
+test_rmse(right_model, test_right_hip, by_id = TRUE)  # also prints the RMSE of each step
+```
+
+# Model Diagnostics
+
+```{r}
+model_dia <- function(model){
+  plot(model, sub.caption = "", caption="")
+  
+  # Extract the residuals
+  model_residuals <- resid(model)
+  
+  # Create the histogram
+  hist(model_residuals, 
+       main = " ", 
+       xlab = "Residuals", 
+       col = "steelblue", 
+       breaks = 20)
+}
+```
+
+
+## Left Hip Diagnostics
+```{r}
+options(repr.plot.width = 9, repr.plot.height = 9, repr.plot.res = 150)
+
+model_dia(left_model)
+```
+
+## Right Hip Diagnostics
+
+```{r}
+options(repr.plot.width = 9, repr.plot.height = 9, repr.plot.res = 150)
+
+model_dia(right_model)
 ```
 
