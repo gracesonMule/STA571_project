@@ -7,6 +7,7 @@ from sklearn.preprocessing import StandardScaler
 from PIL import Image
 import numpy as np
 import pandas as pd
+import shap
 from livelossplot import PlotLosses
 from livelossplot.outputs import ExtremaPrinter, MatplotlibPlot
 import copy
@@ -147,7 +148,7 @@ def make_windows(df, feature_cols, target_col, seq_len, id_col='id', pad=True):
                         ordered timestep-first, so
                         values.reshape(n_windows, seq_len, n_features)
                         recovers the 3D LSTM input.
-      'target'          the response ('target_0', 'target_1', ... if several).
+      'target'          the response.
     The index is the df index of the observation each window predicts.
     """
     feature_cols = list(feature_cols)
@@ -355,14 +356,10 @@ def train_final_model(train_df, test_df, feature_cols, weights_fpath, hip, model
     """Train the final model on all of train_df and report its RMSE on test_df.
 
     train_df, test_df: one row per observation, in the same layout make_windows()
-    takes (an id column, feature columns, the response; time-ordered within
-    each id). The two should hold different ids.
+    takes. The two should hold different ids.
 
     Training and test RMSE are plotted live with livelossplot after every
-    epoch. The test curve is for display only: training always runs the full
-    `epochs` and the final-epoch model is returned, so the test set plays no
-    part in choosing the model. Pick `epochs` from cross-validation instead
-    (e.g. the median best epoch).
+    epoch.
 
     Returns the trained model, the scaler fitted on the training data (needed
     to scale any new data before prediction) and the test RMSE.
@@ -531,14 +528,12 @@ def plot_step_prediction(model, scaler, df, step_id, feature_cols, model_params,
     step_id:  the value that identifies the step in step_col
     hip:      side label for the title and axis, e.g. 'Left'
     step_col: column that identifies steps. Defaults to id_col, i.e. one step
-              is one sample. If steps are parts of samples, pass their column:
-              predictions are still made over each whole sample, so every
-              observation keeps its full history.
+              is one sample. 
     x_col:    column for the x axis (e.g. a time column); defaults to the
               observation number within the step
 
     A sample's first seq_len - 1 observations are predicted from padded
-    windows, with less history; they are shaded.
+    windows.
 
     Returns a DataFrame with the step's true and predicted values.
     """
@@ -591,7 +586,8 @@ def plot_step_prediction(model, scaler, df, step_id, feature_cols, model_params,
     ax.grid(True, alpha=0.3)
 
     plt.tight_layout()
-    out_path = os.path.join('..', 'figures', 'LSTM_plots', save_name or f'{hip}_hip_lstm_step_{step_id}_prediction.pdf')
+    out_path = os.path.join('..', 'figures', 'LSTM_plots', 
+                            save_name or f'{hip}_hip_lstm_step_{step_id}_prediction.pdf')
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     plt.savefig(out_path, dpi=150)
     plt.show()
@@ -618,37 +614,25 @@ def compute_shap(model, train_df, explain_data, feature_cols, model_params, scal
     Take the final model, draw a background sample from its training data, 
     and explain every window of the data passed in.
 
-    model:        trained LSTMRegressor, e.g. from train_final_model()
-    train_df:     the data the model was trained on; the background comes from it
-    explain_data: a DataFrame, or a dict of named DataFrames to explain. Each
-                  is windowed separately, so sample ids may repeat between them.
-    model_params: the same dict given to train_final_model() (only seq_len is used)
-    scaler:       the scaler returned by train_final_model(). If None, it is
-                  refitted on train_df exactly as train_final_model() fits it,
-                  so a model loaded from its saved weights can be explained too.
+    model:        trained LSTMRegressor
+    train_df:     the data the model was trained on
+    explain_data: a DataFrame to explain. Each is windowed separately, so sample ids may repeat between them.
+    model_params: dictionary of model parameters
+    scaler:       the scaler returned by train_final_model().
     n_background: number of randomly drawn training windows in the background
     nsamples:     expected-gradients samples per explained window
     max_windows_per_sample: explain at most this many randomly chosen windows
                   per sample (None = every window)
 
-    Uses shap.GradientExplainer (expected gradients) on a CPU copy of the
-    model. Each explained window gets one SHAP value per feature: the sum of
-    that feature's attributions over the window's real (non-padded) timesteps,
-    i.e. its whole contribution to that prediction, in units of the response.
-    Attributions on padded steps and on the padding channel are left out, so
-    base_value plus a window's values approximates its prediction only for
-    windows without padding.
-
     Returns a dict with
       'values':        (n_windows, n_features) SHAP values
       'data':          (n_windows, n_features) raw feature values at the
-                       observation each window predicts (colours the beeswarm)
+                       observation each window predicts
       'ids', 'sets':   sample id of each window and the name of the DataFrame
                        it came from
       'feature_names': list of feature names
       'base_value':    mean prediction over the background windows
     """
-    import shap  # imported here so the rest of this module works without shap installed
 
     seq_len = list(model_params.values())[0]   # first entry, as cross_validate() unpacks it
     if isinstance(explain_data, pd.DataFrame):
@@ -734,8 +718,6 @@ def summarize_shap_results(shap_results):
       rank_sd_samples      (1 = most important) across samples
       mean_abs_shap_<set>  mean |SHAP| within each explained DataFrame (e.g.
                            train, test), when there is more than one
-
-    The spreads are descriptive, not standard errors.
 
     Returns a dict with the 'ranking' DataFrame and 'by_sample', one row per
     (set, sample) holding that sample's mean |SHAP| per feature.
