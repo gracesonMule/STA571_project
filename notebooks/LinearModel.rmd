@@ -142,9 +142,26 @@ res <- select_harmonics(train_left_hip, k_max = 10)
 ```
 
 ```{r}
-left_model <- fit_fourier(train_left_hip, 3)
-summary(left_model)
+left_fourier_model <- fit_fourier(train_left_hip, 3)
+summary(left_fourier_model)
 ```
+
+```{r}
+left_fourier_model <- update(left_fourier_model, . ~ ., data = train_left_hip)
+n <- nobs(left_fourier_model)
+
+left_full_model <- update(left_fourier_model, . ~ . + Motor.Angle + Motor.Torque + Delta.Time,
+                          data = train_left_hip)
+
+model.formula_full <- ~ . + Motor.Angle + Motor.Torque + Delta.Time
+
+left_forward <- step(left_fourier_model,
+                     scope = list(lower = formula(left_fourier_model),
+                                  upper = formula(left_full_model)),
+                     direction = "forward", k = log(n))
+summary(left_forward)
+```
+
 
 ## Right Hip Model
 
@@ -153,8 +170,21 @@ res <- select_harmonics(train_right_hip, k_max = 10)
 ```
 
 ```{r}
-right_model <- fit_fourier(train_right_hip, 5)
-summary(right_model)
+right_fourier_model <- fit_fourier(train_right_hip, 5)
+
+right_fourier_model <- update(right_fourier_model, . ~ ., data = train_right_hip)
+n <- nobs(right_fourier_model)
+
+right_full_model <- update(right_fourier_model, . ~ . + Motor.Angle + Motor.Torque + Delta.Time,
+                          data = train_right_hip)
+
+model.formula_full <- ~ . + Motor.Angle + Motor.Torque + Delta.Time
+
+right_forward <- step(right_fourier_model,
+                     scope = list(lower = formula(right_fourier_model),
+                                  upper = formula(right_full_model)),
+                     direction = "forward", k = log(n))
+summary(right_forward)
 ```
 
 # Model Predictions
@@ -230,15 +260,15 @@ test_rmse <- function(model, test_df, y = "True.Hip.Angle", by_id = FALSE) {
 
 ```{r}
 left_id = 2
-left_pred <- predict_step(left_model, test_left_hip, id = left_id)
+left_pred <- predict_step(left_forward, test_left_hip, id = left_id)
 plot_prediction(left_pred, hip = "left", id = left_id)
 ```
 
 ## Left Hip RMSE
 
 ```{r}
-test_rmse(left_model, test_left_hip)                # Test RMSE: ...
-test_rmse(left_model, test_left_hip, by_id = TRUE)  # also prints the RMSE of each step
+test_rmse(left_forward, test_left_hip)                # Test RMSE: ...
+test_rmse(left_forward, test_left_hip, by_id = TRUE)  # also prints the RMSE of each step
 ```
 
 
@@ -246,32 +276,45 @@ test_rmse(left_model, test_left_hip, by_id = TRUE)  # also prints the RMSE of ea
 
 ```{r}
 right_id = 2
-right_pred <- predict_step(right_model, test_right_hip, id = right_id)
-plot_prediction(right_pred, hip = "right", id = right_id)
+right_pred <- predict_step(right_forward, test_right_hip, id = right_id)
+plot_prediction(right_forward, hip = "right", id = right_id)
 ```
 
 ## Right Hip RMSE
 
 ```{r}
-test_rmse(right_model, test_right_hip)                # Test RMSE: ...
-test_rmse(right_model, test_right_hip, by_id = TRUE)  # also prints the RMSE of each step
+test_rmse(right_forward, test_right_hip)                # Test RMSE: ...
+test_rmse(right_forward, test_right_hip, by_id = TRUE)  # also prints the RMSE of each step
 ```
 
 # Model Diagnostics
 
 ```{r}
-model_dia <- function(model){
-  plot(model, sub.caption = "", caption="")
-  
-  # Extract the residuals
-  model_residuals <- resid(model)
-  
-  # Create the histogram
-  hist(model_residuals, 
-       main = " ", 
-       xlab = "Residuals", 
-       col = "steelblue", 
-       breaks = 20)
+model_dia <- function(model, name = deparse(substitute(model))) {
+
+  draw_plots <- function() {
+    op <- par(mfrow = c(2, 3), mar = c(4.5, 4.5, 1, 2))
+    on.exit(par(op))
+
+    plot(model, sub.caption = "", caption = "")
+
+    hist(resid(model),
+         main = " ",
+         xlab = "Residuals",
+         col = "steelblue",
+         breaks = 20)
+  }
+
+  out_dir <- file.path("..", "figures", "linear_model_diagnostics")
+  dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+  out_file <- file.path(out_dir, paste0(name, "_diagnostics.pdf"))
+
+  pdf(out_file, width = 10, height = 7)
+  tryCatch(draw_plots(), finally = dev.off())
+  message("Saved: ", out_file)
+
+  draw_plots()
+  invisible(out_file)
 }
 ```
 
@@ -280,7 +323,7 @@ model_dia <- function(model){
 ```{r}
 options(repr.plot.width = 9, repr.plot.height = 9, repr.plot.res = 150)
 
-model_dia(left_model)
+model_dia(left_forward)
 ```
 
 ## Right Hip Diagnostics
@@ -288,6 +331,6 @@ model_dia(left_model)
 ```{r}
 options(repr.plot.width = 9, repr.plot.height = 9, repr.plot.res = 150)
 
-model_dia(right_model)
+model_dia(right_forward)
 ```
 
