@@ -213,12 +213,36 @@ plot_scatter <- function(df, name, response = "True.Hip.Angle", ncol = 2) {
   ggsave(file.path(out_dir, paste0(name, "_scatterplots.pdf")), p, width = 9, height = 7)
   invisible(p)
 }
+
+plot_gait_vs_combinedFSR <- function(df, name){
+
+  p <- ggplot(df, aes(x=.data[["Percent.Gait"]], y = .data[["Combined.FSR"]]) ) + 
+    geom_point(alpha = 0.6, color = "steelblue") +
+    labs(title = "", x = "Percent Gait", y = "Combined FSR") +
+    theme_bw()
+  
+  out_dir <- file.path("..", "figures", "EDA")
+  dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+  ggsave(file.path(out_dir, paste0(name, "_percentGait_vs_combinedFSR.pdf")), p, width = 9, height = 7)
+  invisible(p)
+}
+
+save_ggpairs <- function(df, name){
+  p <- ggpairs(df)
+  
+  out_dir <- file.path("..", "figures", "EDA")
+  dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+  ggsave(file.path(out_dir, paste0(name, "_ggpairs.pdf")), p, width = 9, height = 7)
+  invisible(p)
+}
 ```
 
 ## Left Hip
 
 ```{r}
 plot_scatter(df=left_hip_data, name="left_hip")
+plot_gait_vs_combinedFSR(df=left_hip_data, name="left_hip")
+save_ggpairs(df=left_hip_data, name="left_hip")
 ```
 
 
@@ -226,6 +250,8 @@ plot_scatter(df=left_hip_data, name="left_hip")
 
 ```{r}
 plot_scatter(df=right_hip_data, name="right_hip")
+plot_gait_vs_combinedFSR(df=right_hip_data, name="right_hip")
+save_ggpairs(df=right_hip_data, name="right_hip")
 ```
 
 
