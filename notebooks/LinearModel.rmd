@@ -138,11 +138,11 @@ select_harmonics <- function(df, k_max = 10, x = "Percent.Gait", y = "True.Hip.A
 ## Left Hip Model
 
 ```{r}
-res <- select_harmonics(train_left_hip, k_max = 10)
+res <- select_harmonics(train_left_hip, k_max = 20)
 ```
 
 ```{r}
-left_fourier_model <- fit_fourier(train_left_hip, 3)
+left_fourier_model <- fit_fourier(train_left_hip, 5)
 summary(left_fourier_model)
 ```
 
@@ -166,16 +166,16 @@ summary(left_forward)
 ## Right Hip Model
 
 ```{r}
-res <- select_harmonics(train_right_hip, k_max = 10)
+res <- select_harmonics(train_right_hip, k_max = 20)
 ```
 
 ```{r}
-right_fourier_model <- fit_fourier(train_right_hip, 5)
+right_fourier_model <- fit_fourier(train_right_hip, 8)
 
 right_fourier_model <- update(right_fourier_model, . ~ ., data = train_right_hip)
 n <- nobs(right_fourier_model)
 
-right_full_model <- update(right_fourier_model, . ~ . + Motor.Angle + Motor.Torque + Delta.Time,
+right_full_model <- update(right_fourier_model, . ~ . + Motor.Angle + Delta.Time,
                           data = train_right_hip)
 
 model.formula_full <- ~ . + Motor.Angle + Motor.Torque + Delta.Time
@@ -277,7 +277,7 @@ test_rmse(left_forward, test_left_hip, by_id = TRUE)  # also prints the RMSE of 
 ```{r}
 right_id = 2
 right_pred <- predict_step(right_forward, test_right_hip, id = right_id)
-plot_prediction(right_forward, hip = "right", id = right_id)
+plot_prediction(right_pred, hip = "right", id = right_id)
 ```
 
 ## Right Hip RMSE
