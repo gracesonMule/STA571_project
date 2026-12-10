@@ -1,0 +1,1398 @@
+% \DocumentMetadata{
+%   lang=en-US,
+%   pdfstandard=ua-1,
+%   testphase={phase-III,math,block,table,title}
+% }
+% \tagpdfsetup{table/header-rows={1}}
+
+\documentclass[11pt]{article}
+
+\usepackage[letterpaper,margin=1.0in]{geometry}
+\usepackage{amsmath,amsthm,amssymb}
+\usepackage{mathtools}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{setspace}
+\usepackage{multirow}
+\usepackage{booktabs}
+\usepackage{comment}
+\usepackage{dsfont}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+% \usepackage{unicode-math}   % requires LuaLaTeX/XeLaTeX; disabled so the paper compiles with the faster pdfLaTeX
+\usepackage{authblk}
+\usepackage{lineno}
+\usepackage{url}
+\usepackage{appendix}
+\usepackage{natbib}
+\usepackage{tabularx}
+\usepackage{cancel}
+\usepackage{supertabular}
+\usepackage[flushleft]{threeparttable}
+\usepackage{hyperref}
+\usepackage{caption}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{float}
+\usepackage{subcaption}   % needed for the subtable environment
+\usepackage{indentfirst}
+\usepackage{multirow}
+\usepackage{siunitx}
+\captionsetup[figure]{labelfont={sf},font={small}}
+\captionsetup[table]{labelfont={sf},font={small}}
+
+
+\bibpunct{(}{)}{;}{a}{}{,}
+
+\def\T{{\mathrm{\scriptscriptstyle T}}}
+\def\spacingset#1{\renewcommand{\baselinestretch}{#1}\small\normalsize}
+% \graphicspath{{./Figures/}}
+
+\definecolor{magenta-dark}{RGB}{140,0,140}      % High contrast
+\definecolor{magenta-medium}{RGB}{200,0,200}
+\definecolor{magenta-light}{RGB}{255,0,255}
+
+\hypersetup{
+  pdftitle     = {STA 571 Project Paper Template},
+  pdflang      = en-US,
+  colorlinks   = true,
+  linkcolor    = blue,
+  urlcolor     = blue,
+  filecolor    = magenta,
+  pdfnewwindow = true,
+}
+
+%\linenumbers
+\spacingset{1.2}
+
+\renewcommand*{\Authsep}{, }
+\renewcommand*{\Authand}{\authorcr}             % \renewcommand*{\Authand}{, }
+\renewcommand*{\Authands}{, }
+\renewcommand*{\Affilfont}{\small\normalfont}
+
+%\setlength{\authorsep}{2em}
+\setlength{\affilsep}{1.6em}                    % set the space between author and affiliation
+\setlength{\bibsep}{3pt}
+
+\title{\textbf{Predicting Hip Angle Using Exoskeleton Data}\vspace{6pt}}      % Project title in this line
+
+\author[1]{Graceson James Mul\'{e}}
+\author[1]{Elliot Owusu Addo}
+\author[2]{Connor Gaudette}
+
+\affil[1]{Department of Mathematics and Statistics, Northern Arizona University, Flagstaff, AZ 86011}
+\affil[2]{Department of Mechanical Engineering, Northern Arizona University, Flagstaff, AZ 86011}
+
+\date{\today}
+
+%------------------------------------------------------------------------------%
+\begin{document}
+%------------------------------------------------------------------------------%
+
+\maketitle
+
+\begin{abstract}
+Accurate hip angle prediction is essential for developing effective control strategies for wearable hip exoskeletons. However, direct estimation of the user's hip angle using onboard sensors remains challenging. This study investigates the feasibility of predicting bilateral hip angles using onboard exoskeleton data by comparing four predictive modeling approaches: harmonic regression, extreme gradient boosting (XGBoost), long short-term memory (LSTM), and temporal convolutional networks (TCN). Data were collected from a single participant, comprising 57 left and 56 right gait cycles, with hip angles obtained from a Vicon motion capture system serving as reference measurements. Separate models are developed for each hip and evaluated using root mean squared error (RMSE), model size, and interpretability. Hyperparameter selection for the machine learning models employed \(5\times2\) cross-validation. Feature importance is assessed using SHapley Additive exPlanations (SHAP) and total gain. The TCN achieves the best overall predictive performance, with a mean testing RMSE of $4.228^{\circ}$, compared with $4.437^{\circ}$,$ 4.578^{\circ}$, and $4.585^{\circ}$ for LSTM, XGBoost, and harmonic regression, respectively. XGBoost achieved the lowest RMSE for the right hip ($3.790^{\circ}$), whereas TCN achieved the lowest RMSE for the left hip ($4.130^{\circ}$). Feature importance analysis identified percent gait as a key predictor of hip angle. Even though the simple harmonic model gives the worst RMSE, the difference is relatively small and the computational improvements justify the use of the harmonic regressor. These findings support the potential of a harmonic regressor for onboard hip angle prediction and exoskeleton control. All material for this paper can be found at our \href{https://github.com/gracesonMule/STA571_project.git}{GitHub}. 
+\end{abstract}
+
+\vspace{12pt}
+\noindent
+\textbf{Keywords}: Hip exoskeleton; Hip angle prediction; Machine learning; Harmonic Regression; Temporal Convolutional Networks; Long Short-Term Memory; Extreme Gradient Boost.
+
+% \newpage
+\spacingset{1.2}
+
+%------------------------------------------------------------------------------%
+\section{Introduction}\label{sec:introduction}
+%------------------------------------------------------------------------------%
+
+% TODO: Motivation, key literature, project objectives, and overview of methods.
+
+Exoskeleton technology is a rapidly advancing field that possesses the potential to assist people in many activities of daily living from lifting heavy loads to walking down the street. However the technology is limited by the high bar of entry to exoskeleton research, in which exoskeleton researchers must be competent in mechanical design, computer science, electrical engineering, and biomechanics \cite{OpenExo}. A developing control algorithm for an open source hip exoskeleton can help reduce this barrier. However this controller is reliant on the hip angle of the the user which cannot be well estimated directly using the sensors on board the exoskeleton. Therefore the authors have set out to use the sensors found on the exoskeleton to inform a reliable model that can predict the user's hip angle on board in real-time. This will allow the control algorithm to assist users in a variety of ambulatory activities including walking up and down stairs and at faster speeds.
+
+Few groups have focused on predicting the hip angle of the user, instead most groups are focused on predicting a proportional torque assistance \cite{FHAGC}. One group has predicted the user's hip angle as an explainable stepping stone to predicting the proportional torque assistance of a hip exoskeleton \cite{FHAGC}. This group used a Fourier series optimization to predict the user's hip angle at a decided time from the current phase. More commonly groups skip directly to the goal of predicting the torque of the user's hip using XGBoost models and Neural Network models \cite{molinaroBiological} and Temporal Convolution Network models \cite{molinaroTaskAgnostic}. Other groups have tried to predict the state of an exoskeleton user to inform their choice of torque application using Random Forest models and LSTM models \cite{SamMachineLearning}.
+
+The goals of this project are to develop prediction models for the user's hip angle based on a small sample of data collected from one of the authors as a proof of concept that the hip angle can be predicted based on the features found on the exoskeleton. The best prediction model will have a low root mean square error (RMSE), a low computational cost, and interpretable results. We aim to compare linear regressions, XGBoost models, Long Short-Term Memory models, and Temporal Convolution models for their ability to predict the user's hip angle, the interpretability of their results, and the size of their model.
+
+%------------------------------------------------------------------------------%
+\section{The Data}\label{sec:data}
+%------------------------------------------------------------------------------%
+
+The data in this paper originates from a single participant wearing the hip motor device. The data contains observations for multiple steps taken by the participant. The raw data produced is split into two categories, left hip data and right hip data. We observe six variables from the participant: motor angle, combined FSR, motor torque, delta time, percent gait, and true hip angle.
+
+The raw data is processed to remove poor readings that may obscure model predictions. We remove any step that contains hip angle values that are not believable. For example, if the hip angle does not change or changes marginally throughout a step then it is unlikely that a step actually occurred. These potentially incorrect readings are removed from the data to improve data quality. In addition, we remove observational flags in the data that mark a new step occurring in favor of a more readable `id` column to denote when a new step occurs. The flag for a new step is a row of $-25$ values for all features. This row is removed to prevent models from fitting to the flag instead of real data.
+
+The processed left hip data contains 57 steps and the processed right hip data contains 56 steps. Each step contains multiple observations. There are 5180 and 6306 total observations in the left and right hip datasets, respectively. To provide comparison between the four models evaluated in this data we split both left hip and right hip datasets into train and test sets. In the left hip testing set there are 10 steps and 868 total observations. In the left training set there are 47 steps and 4321 observations. In the right hip testing set there are 8 steps and 926 total observations. In the right hip training set there are 48 steps and 5380 observations.  % These findings are summarized in Table X.
+
+\subsection{Hip Angle Features}\label{sec:features}
+This section summarizes the six features that we employ in our models. Detailed descriptions of the predictors and their derivations are also provided in this section.
+
+
+\subsubsection{Motor Angle}\label{sec:motor_angle}
+The motor angle is the data collected from the rotary encoders on the CubeMars AK-80 motors used on the hip exoskeleton. This data is collected as a digital signal representing the angle of the motor rotor in radians. The 0-angle is defined in the code base as the sum of the first 5 readings from the motor encoders. At the beginning of the trial, the user is instructed to stand upright with their knees and hips straight so that the 0-angle is approximately  aligned with the user standing straight up. A negative angle is an angle farther in the extension direction, and a positive angle is an angle farther in the flexion direction.
+\subsubsection{Combined FSR}\label{sec:combine_fsr}
+The Combine FSR feature is the sum of two readings from force sensitive resistors (FSR) in the shoes of the user. One FSR is located under the user's interphalangeal (IP) joint. The second FSR is located under the user's calcaneus. These sensors are read as continuous readings from a voltage divider and normalized based on the first 10 steps within a trial. The theoretical minimum value of this feature is 0 and the theoretical value of this feature is 2 although it will never reach 2 as that would mean that the entire body force is being applied to the heel and toe at the same time.
+\subsubsection{Motor Torque}\label{sec:motor_torque}
+The motor torque is the torque provided by the AK-80 motors as defined by the proportional hip moment controller in N*m. This is a function of the motor angle and combined fsr readings with different profiles for when the foot is on the ground versus off the ground as defined by the combined fsr data. The max value of this feature is 20 N*m and the min value of this feature is -20 N*m.
+\subsubsection{Delta Time}\label{sec:delta_time}
+Delta Time is the time between the previous control loop beginning and the current control loop beginning measured in seconds. This is measured by a discrete piezoelectric timer on the exoskeleton.
+\subsubsection{Percent Gait}\label{sec:percent_gait}
+This is the continuous estimate of the duration of the step measured as a percentage. The 0\% measurement occurs at heel strike when the user's foot first hits the ground. The end of the gait cycle (100\%) is the next heel strike marking the end of one gait cycle and the start of another. This is a measurement of time relative to the step as each step is a different length of time.
+\subsubsection{True Hip Angle}\label{sec:true_hip_angle}
+The True Hip Angle is the angle of the user's hip measured through the Vicon motion capture system measured in degrees. The angle is a continuous variable calculated by the computer program Vicon Nexus associated with the Vicon motion capture system. This is the golden standard of measuring human biomechanics.
+
+\subsection{Exploratory Data Analysis}\label{sec:EDA}
+In this section we explore the variables included in the models. We consider correlation and visualize relationships with scatter plots. Table~\ref{tab:hip_corr} summarizes the feature correlation for the left hip (\ref{tab:left_hip_corr}) and the right hip (\ref{tab:right_hip_corr}). The correlation matrix shows that the left and right hip datasets have different correlations between variables. For example, in the left hip dataset the Pearson correlation coefficient for the true hip angle and motor angle is $R = 0.08$. In contrast, the correlation value for the true hip angle and motor angle in the right hip dataset is $R = 0.73$. This motivates the need for separate models for predicting the true hip angle for the left and right hips. Multicollinearity is also present among the predictors. The correlation between percent gait and combined FSR is high in both the left and right hip datasets. In the left hip dataset $R = -0.82$ and in the right hip dataset $R = -0.87$. Visually, these two predictors also show a linear relationship in Figure~\ref{fig:percentgait_vs_combinedfsr}. The delta time has two main distribution one low and one centered around 0.05 seconds. This is likely due to the structure of the control algorithm. The algorithm will be interrupted by sending and receiving communications from peripheral sensors. This can delay the start of the a new loop increasing delta time. %This high multicollinearity is accounted for in the linear model described in section~\ref{sec:linear_model}. The predictions made by the long short-term memory model, extreme gradient boost model, and temporal neural network are not affected by multicollinearity: these models are fitted using all predictors in the datasets. 
+
+\begin{table}[!ht]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\caption{Correlation (R) matrices for the left and right hip data.}
+\label{tab:hip_corr}
+
+\begin{subtable}[t]{0.49\textwidth}
+  \centering
+  \caption{Left hip}
+  \label{tab:left_hip_corr}
+  \resizebox{\linewidth}{!}{%
+    \begin{tabular}{c|lrrrrrr}
+    \hline
+    Response & & \shortstack{Motor \\ Angle} & \shortstack{Combined \\ FSR} & \shortstack{Motor \\ Torque} & \shortstack{Delta \\ Time} & \shortstack{Percent \\ Gait} & \shortstack{True \\ Hip \\ Angle} \\
+    \hline
+     & Motor Angle & 1.00 & -0.27 & -0.22 & 0.00 & 0.23 & 0.08 \\
+     & Combined FSR &  & 1.00 & -0.07 & -0.00 & -0.82 & 0.19 \\
+     & Motor Torque &  &  & 1.00 & 0.00 & 0.03 & 0.06 \\
+     & Delta Time &  &  &  & 1.00 & -0.00 & 0.00 \\
+     & Percent Gait &  &  &  &  & 1.00 & -0.26 \\
+    $\checkmark$ & True Hip Angle &  &  &  &  &  & 1.00 \\
+    \hline
+    \end{tabular}
+}
+\end{subtable}%
+\hfill
+\begin{subtable}[t]{0.49\textwidth}
+  \centering
+  \caption{Right hip}
+  \label{tab:right_hip_corr}
+  \resizebox{\linewidth}{!}{%
+    \begin{tabular}{c|lrrrrrr}
+    \hline
+    Response & & \shortstack{Motor \\ Angle} & \shortstack{Combined \\ FSR} & \shortstack{Motor \\ Torque} & \shortstack{Delta \\ Time} & \shortstack{Percent \\ Gait} & \shortstack{True \\ Hip \\ Angle} \\
+    \hline
+     & Motor Angle & 1.00 & -0.75 & 0.05 & 0.00 & 0.59 & 0.73 \\
+     & Combined FSR &  & 1.00 & -0.33 & 0.00 & -0.87 & -0.67 \\
+     & Motor Torque &  &  & 1.00 & -0.00 & 0.36 & 0.09 \\
+     & Delta Time &  &  &  & 1.00 & -0.00 & 0.00 \\
+     & Percent Gait &  &  &  &  & 1.00 & 0.41 \\
+    $\checkmark$ & True Hip Angle &  &  &  &  &  & 1.00 \\
+    \hline
+    \end{tabular}
+}
+\end{subtable}
+\end{table}
+
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[t]{0.49\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{EDA/left_hip_percentGait_vs_combinedFSR.pdf}
+        \caption{Left hip}
+        \label{fig:left_percentgait_vs_combinedfsr}
+    \end{subfigure}%
+    \hfill
+    \begin{subfigure}[t]{0.49\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{EDA/right_hip_percentGait_vs_combinedFSR.pdf}
+        \caption{Right hip}
+        \label{fig:right_percentgait_vs_combinedfsr}
+    \end{subfigure}
+    \caption{Scatter plot of Percent Gait and Combined FSR. The two predictors show a linear relationship.}
+    \label{fig:percentgait_vs_combinedfsr}
+\end{figure}
+
+The relationships between the predictors and the true hip angle for the left hip dataset are visualized in Figure~\ref{fig:left_hip_scatter}. The relationships for the right hip data are visualized in Figure~\ref{fig:right_hip_scatter}. From these figures, it can be seen that the relationships for all the predictors and true hip angle are not the same between the two datasets. These findings are summarized:
+\begin{itemize}
+    \item Percent gait has the most prominent relationship in both datasets and appears to follow a sinusoidal pattern. However, this shape is different between the left and right datasets.
+
+    \item It can be seen that there is not a relationship between motor angle and true hip angle for the left hip data, however, there is a positive relationship in the right hip data. 
+
+    \item The relationship between combined FSR and true hip angle is stronger in the right hip data. The relationship in the right hip data is negative, while in the left hip data the relationship is less obvious but appears to be slightly positive.
+
+    \item In both datasets there is no linear relationship between true hip angle and motor torque or delta time.
+\end{itemize}
+
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\linewidth]{EDA/left_hip_scatterplots.pdf}
+    \caption{Scatter plots of left hip data. Predictors are plotted against the response, true hip angle.}
+    \label{fig:left_hip_scatter}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\linewidth]{EDA/right_hip_scatterplots.pdf}
+    \caption{Scatter plots of right hip data. Predictors are plotted against the response, true hip angle.}
+    \label{fig:right_hip_scatter}
+\end{figure}
+
+The finding that the two hip datasets have varying relationships between the predictors and the true hip angle further motivates the need for a separate model for each hip.
+
+% The temporal neural network, long short-term memory, and extreme gradient boosted models use all 5 predictors. The linear model is fitted using only the percent gait as this was the only predictor that could be represented as a linear model with the true hip angle as the response variable.
+
+%------------------------------------------------------------------------------%
+\section{Methods}\label{sec:methods}
+%------------------------------------------------------------------------------%
+
+The models examined in this paper consist of a linear model, long short-term memory (LSTM), eXtreme Gradient Boost (XGBoost), and temporal neural network (TNN). Each model was trained and tested on the same train and test sets to allow for direct comparisons. We evaluate the models using root mean squared error (RMSE), the model with the lowest RMSE is considered best. Each model has two variants, one for predicting the true hip angle of the left hip and one for predicting the true hip angle of the right hip. Additionally, we use $5 \times 2$ fold cross-validation to tune hyperparameter values for the LSTM, XGBoost, and TNN models. The cross-validation results are discussed in the Appendix~\ref{sec:lstm_cv}. No cross-validation is used to select the linear model parameters but forward selection is used to determine what predictors to include.
+
+\subsection{Linear Model}\label{sec:linear_model_methods}
+We fit two linear models in this paper. Both linear models are fit with a harmonic series. The models are still linear models as the coefficients are linear and fit by ordinary least squares regression. We fit one model to the left hip training data and another to the right hip training data. We refer to the model trained on the left hip data as Left-Fourier and the model trained on the right hip data as Right-Fourier. Based on the exploratory data results in Section~\ref{sec:EDA}, percent gait had a clear harmonic relationship with the true hip angle in Figure~\ref{fig:left_hip_scatter} and Figure~\ref{fig:right_hip_scatter}. Because of the concerns for multicollinearity present in Table~\ref{tab:hip_corr} and Figure~\ref{fig:percentgait_vs_combinedfsr}, we do not include combined FSR. We also do not include motor torque for the same reasons; a figure is included in the appendix (Figure~\ref{fig:right_hip_gg}).
+
+The Left-Fourier and Right-Fourier models are fit using a different number of harmonics. The Left-Fourier model is a five harmonics model and the Right-Fourier model is an eight harmonics model. These harmonics were chosen using forward selection and observing the BIC values. Additional predictors were considered using forward selection and motor angle was found to improve model performance for only the Right-Fourier. For more information on model selection, please see the Appendix~\ref{sec:lin_model_selection}. The residuals of both models are normally distributed around zero. The variance of the residuals are independent and identically distributed. Diagnostic plots are presented in the Appendix~\ref{sec:lin_model_diag}. The fitted harmonic regression models for the left and right hip are given in Equations~\eqref{eq:left_model} and \eqref{eq:right_model}, where $\hat{\theta}$ is the predicted hip angle, $g$ is percent gait, and $\omega = 2\pi/100$.
+
+\begin{align}
+\hat{\theta}_{L}(g) &= 20.4954 - 18.1831\cos(\omega g) + 11.5240\sin(\omega g) \nonumber \\
+  &\quad - 5.6438\cos(2\omega g) - 4.3473\sin(2\omega g) \nonumber \\
+  &\quad + 0.5024\cos(3\omega g) - 2.9319\sin(3\omega g) \nonumber \\
+  &\quad - 0.4695\cos(4\omega g) - 0.1884\sin(4\omega g) \nonumber \\
+  &\quad + 0.9753\cos(5\omega g) - 0.9266\sin(5\omega g)
+  \label{eq:left_model}
+\end{align}
+
+\begin{align}
+\hat{\theta}_{R}(g, \theta_{\mathrm{m}}) &= 18.0704 + 17.0587\cos(\omega g) - 8.3693\sin(\omega g) \nonumber \\
+  &\quad - 4.2261\cos(2\omega g) - 3.4680\sin(2\omega g) \nonumber \\
+  &\quad - 0.4404\cos(3\omega g) + 2.8187\sin(3\omega g) \nonumber \\
+  &\quad - 0.4129\cos(4\omega g) + 0.0857\sin(4\omega g) \nonumber \\
+  &\quad - 0.5462\cos(5\omega g) + 0.4787\sin(5\omega g) \nonumber \\
+  &\quad + 0.0741\cos(6\omega g) + 0.2494\sin(6\omega g) \nonumber \\
+  &\quad + 0.0018\cos(7\omega g) - 0.0466\sin(7\omega g) \nonumber \\
+  &\quad - 0.2339\cos(8\omega g) + 0.2580\sin(8\omega g) \nonumber \\
+  &\quad + 5.3597\,\theta_{\mathrm{m}}
+  \label{eq:right_model}
+\end{align}
+
+\subsection{Long Short-Term Memory}\label{sec:lstm}
+The long short-term memory (LSTM) model is a deep learning model designed to process sequential data and builds upon a simple recurrent neural network (RNN) by adding long and short term memory states. The addition of long and short-term memory resolves the problem of vanishing or exploding gradients found in traditional RNN models. LSTM models make predictions using a specified number of previous observations referred to as a window. The number of observations in a window is referred to as the $\textit{sequence length}$. The window slides over the data one observation at a time to make a prediction about the $\textit{sequence length} + 1$ response value. This makes the LSTM ideal for analyzing temporal data, like the angle of a hip throughout a step motion.
+
+The full LSTM model architecture used in the paper can be found in Table~\ref{tab:lstm_architecture}. We train two LSTM models: one for predicting the left hip angle and one for predicting the right hip angle. Both models have the same architecture but are trained on data corresponding to the different sides of the hip. We refer to the LSTM model trained on the left hip data as the Left-LSTM and the LSTM trained on the right hip data as the Right-LSTM.
+
+The Left-LSTM and Right-LSTM are trained on one full step motion at a time, using the $\textit{sequence length}$ observations to predict the $\textit{sequence length} + 1$ hip angle. All five predictors mentioned in Table%~\ref{tab:features}
+are are used to train the models. In addition, a sixth variable is added to denote if the observation is a padded value. Padded values represent no observation. We add padded values to the sliding window to allow for predictions of the first $\textit{sequence length} - 1$ response values of a step.
+
+The hyperparameter values for the Left-LSTM and Right-LSTM were chosen through $5 \times 2$ cross-validation. Both models use the same hyperparameter values. The models use root mean square error (RMSE) as the loss function. The models use the Adam optimizer with a learning rate of 0.01 and a weight decay of 0.004. The learning rate is reduced by a factor of $0.5$ every 10 epochs. In total, the models train for 30 epochs as after 30 epochs the models begin overfitting.
+
+\begin{table}[H]
+\centering
+\begin{threeparttable}
+\caption{Architecture of the LSTM regression model. Output shapes are given as
+(sequence length $\times$ features) for a training batch. Both the left hip 
+LSTM model and right hip LSTM model have the same architecture}
+\label{tab:lstm_architecture}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{
+>{\raggedright\arraybackslash}p{2.1cm}
+>{\raggedright\arraybackslash}p{2.1cm}
+>{\centering\arraybackslash}p{1.8cm}
+>{\centering\arraybackslash}p{1.6cm}
+>{\raggedright\arraybackslash}X}
+\toprule
+
+\textbf{Component} &
+\textbf{Configuration} &
+\textbf{Output shape} &
+\textbf{Params.} &
+\textbf{Description} \\
+\midrule
+
+Input window
+& 20 timesteps, 6 channels
+& $20 \times 6$
+& 0
+& The 20 most recent observations of one sample, ending on 
+the observation being predicted. \\
+\addlinespace
+
+LSTM layer 1
+& Hidden size 256
+& $20 \times 256$
+& 270{,}336
+& Processes the window one timestep at a time. \\
+\addlinespace
+
+LSTM layer 2
+& Hidden size 256
+& $20 \times 256$
+& 526{,}336
+& Takes the hidden states of layer 1 as its input sequence. 
+No dropout is applied between the layers. \\
+\addlinespace
+
+Last-timestep selection
+& Final hidden state
+& $256$
+& 0
+& Keeps only the hidden state at the last timestep, which 
+summarizes the whole window. \\
+\addlinespace
+
+Fully connected layer
+& $256 \rightarrow 1$, linear
+& $1$
+& 257
+& Makes final prediction for the hip angle of the next 
+time stamp. \\
+
+\midrule
+Total & & & \textbf{796{,}929} & \\
+\bottomrule
+
+\end{tabularx}
+\end{threeparttable}
+\end{table}
+
+
+
+\subsection{Extreme Gradient Boost (XGBoost)}
+The extreme gradient boost is an ensemble machine learning algorithm that combines multiple decision trees to produce accurate predictions. The algorithm constructs several decision trees in a sequence with each tree attempting to correct the prediction errors of the preceding ensemble. XGBoost incorporates regularization into its objective function to control model complexity and reduce overfitting. Its ability to capture nonlinear relationships and complex interactions between predictor variables makes it particularly suitable for regression problems involving sensor data. 
+Two separate XGBoost regression models were developed for the left and right hips using five predictors mentioned in Section~\ref{sec:features}.  The hip angle measured using the motion-capture system served as the response variable.
+ 
+Both models were configured using the parameters specified in Table~\ref{tab:xgboost_hyperparameters}. The evaluation framework used was a 5\times2 cross-validation, with complete gait-cycle groups kept together during partitioning, followed by evaluation on separate testing datasets. 
+
+\begin{table}[H]
+\centering
+\begin{threeparttable}
+\caption{XGBoost model hyperparameter values used for left and right hip angle prediction}
+\label{tab:xgboost_hyperparameters}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{
+>{\raggedright\arraybackslash}p{2.5cm}
+>{\centering\arraybackslash}p{1.5cm}
+>{\raggedright\arraybackslash}p{3.2cm}
+>{\raggedright\arraybackslash}X}
+\toprule
+
+\textbf{Parameter} &
+\textbf{Value} &
+\textbf{Parameter Name From Package} &
+\textbf{Parameter Description} \\
+\midrule
+
+Column sample by tree
+& 0.9
+& \texttt{colsample\_bytree}
+& Proportion of input features randomly selected when 
+constructing each decision tree. \\
+\addlinespace
+
+Learning rate
+& 0.01
+& \texttt{learning\_rate}
+& Step-size shrinkage applied to each boosting iteration 
+to control the learning process. \\
+\addlinespace
+
+Maximum depth
+& 4
+& \texttt{max\_depth}
+& Maximum allowable depth of each decision tree, 
+controlling model complexity. \\
+\addlinespace
+
+Number of estimators
+& 350
+& \texttt{n\_estimators}
+& Total number of boosting rounds used to construct 
+the final predictive model. \\
+\addlinespace
+
+Minimum child weight
+& 4
+& \texttt{min\_child\_weight}
+& Minimum sum of Hessian weights required in a child 
+node to permit a split. \\
+\addlinespace
+
+Regularization alpha
+& 0.0
+& \texttt{reg\_alpha}
+& L1 regularization penalty applied to leaf weights 
+to encourage model sparsity. \\
+\addlinespace
+
+Regularization lambda
+& 2.0
+& \texttt{reg\_lambda}
+& L2 regularization penalty applied to leaf weights 
+to control model complexity and reduce overfitting. \\
+\addlinespace
+
+Subsample
+& 0.9
+& \texttt{subsample}
+& Proportion of training observations randomly selected 
+to construct each decision tree. \\
+\addlinespace
+
+\bottomrule
+\end{tabularx}
+\end{threeparttable}
+\end{table}
+
+\subsection{Temporal Convolution Network}
+The Temporal Convolution Network (TCN) is a deep learning model design to process sequential data remembering only the most recent data entries. TCNs contains layers of simple one dimensional convolutions such that each layer builds upon the last until there is one output dimension. TCNs use a window of recent data as the layers of the convolution with the size being the window size by the size of input features per a data frame. The convolution of this data allows TCNs to predict temporal data for the current frame using information of how features from previous time frames are expected to effect future time frames.
+The full TCN model architecture used in the paper can be found in Table~\ref{tab:TCN_architecture}. We trained two TCN models with the same architecture, one for each leg of the exoskeleton. The training data for these models are provided by their respective legs: the right leg data coming from the right leg of the exoskeleton and the left leg data from the left of the exoskeleton. The TCN trained on the left leg is referred to as the Left-TCN and the TCN trained on the right leg data is referred to as the Right-TCN.
+The TCN models were trained on complete gait cycles for their respective legs moving the window along the gait data from $ \textit{window size} + 1 $  to the end of the gait cycle. All features are included in the training of the TCN models.
+The hyperparameter values for both models remain the same and are consistent with those found in the literature for TCN models predicting biomechanics data using features collected by an exoskeleton. The models use an Adam optimizer with a learning rate of 0.01. The model is trained for 300 epochs at which point the training and testing errors converge but do not yet show signs of overfitting. 
+
+
+\begin{table}
+\centering
+\begin{threeparttable}
+\caption{Architecture of the TCN regression model. Output shapes are given as
+(sequence length $\times$ features) for a training batch. Both the left hip 
+TCN model and right hip TCN model have the same architecture}
+\label{tab:TCN_architecture}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{
+>{\raggedright\arraybackslash}p{2.1cm}
+>{\raggedright\arraybackslash}p{2.1cm}
+>{\centering\arraybackslash}p{1.8cm}
+>{\centering\arraybackslash}p{1.6cm}
+>{\raggedright\arraybackslash}X}
+\toprule
+
+\textbf{Component} &
+\textbf{Configuration} &
+\textbf{Output shape} &
+\textbf{Kernel Size} &
+\textbf{Description} \\
+\midrule
+
+Input window
+& 20 timesteps, 6 channels
+& $20 \times 6$
+& 0
+& The 20 most recent observations of one sample, ending on 
+the observation being predicted. \\
+\addlinespace
+
+Convolution Layer 1
+& 32 Channels
+& $20 \times 32$
+& 1
+& Processes the window one timestep at a time. \\
+\addlinespace
+
+Convolution Layer 2
+& 32 Channels
+& $20 \times 32$
+& 2
+& Takes the hidden states of layer 1 as its input sequence. 
+No dropout is applied between the layers. \\
+\addlinespace
+
+Convolution Layer 3
+& 32 Channels
+& $20 \times 32$
+& 4
+& Takes the hidden states of layer 1 as its input sequence. 
+No dropout is applied between the layers. \\
+\addlinespace
+
+Convolution Layer 4
+& 32 Channels
+& $20 \times 32$
+& 8
+& Takes the hidden states of layer 1 as its input sequence. 
+No dropout is applied between the layers. \\
+\addlinespace
+
+Fully connected layer
+& $256 \rightarrow 1$, linear
+& $1$
+& NA
+& Makes final prediction for the hip angle of the current 
+time stamp. \\
+
+\midrule
+Total Parameter & & & \textbf{2{,}712} & \\
+\bottomrule
+
+\end{tabularx}
+\end{threeparttable}
+\end{table}
+
+%------------------------------------------------------------------------------%
+\section{Results}\label{sec:results}
+%------------------------------------------------------------------------------%
+In this section, we discuss the results of all  models with the following objectives in mind. We discuss feature importance to understand if certain features impact model predictions more than others. We also examine the performance of each model. We carry out this experiment to understand if any models yield an advantage over others and whether some models should be avoided. We report the root mean square error (RMSE) for each model for performance comparison. To evaluate the feature importance of the LSTM and TNN models we use SHAP values \citep{lundberg2017unified} computed with the \texttt{shap} Python package (version 0.54.1) using \texttt{GradientExplainer}, which estimates SHAP values by expected gradients \citep{erion2021improving}, an extension of integrated gradients \citep{sundararajan2017axiomatic}. The SHAP values are estimated using the test datasets. The feature importance of the XGBoost model are evaluated using total gain. These values are calculated using the \textit{importance\_type} specification in XGBoost training. The total gain measures the cumulative reduction in the objective function resulting from splits involving each predictor across all decision trees and timesteps.
+
+\subsection{Linear Model Interpretation}
+
+The harmonic regression models in Equations~\eqref{eq:left_model} and \eqref{eq:right_model} describe the hip angle as a periodic function of percent gait. The intercept is the mean hip angle over the gait cycle and was nearly identical for the left and right hips. The left hip has a mean hip angle of $\bar{\theta}_L=20.4954^\circ$ and the mean of the right hip is $\bar{\theta}_R=18.0704^\circ$. The Right-Fourier is a more complex model compared to the Left-Fourier as it includes 8 harmonics as well as motor angle. Because the models have more than 2 harmonics, interpreting the individual harmonics does not make sense. The expected increase in true hip angle for the right is about 5.3597 degrees for every one degree increase in motor angle and was found to be statistically significant with a p-value of 2e-16. 
+
+% The first harmonic, one oscillation per stride, was large in both models, with amplitudes of 21.51$^\circ$ in the Left-Fourier and 21.76$^\circ$ in the Right-Fourier. The first harmonic accounted for 88.6\% and 88.5\% of the variation in the fitted curves. The second harmonic is 7.11$^\circ$ for both Left-Fourier and Right-Fourier accounted roughly 9.5\% variation. Each of the remaining harmonics have an amplitude of 3.00$^\circ$ or less and accounted for less than 2\% of the variation. The two additional harmonics selected for the Right-Fourier are small, 0.69$^\circ$ and 1.18$^\circ$. The more complex Right-Fourier therefore fine-tunes the shape of the curve rather than describing a different gait pattern.
+
+% The first-harmonic component peaked at 41.0\% of the gait cycle for the left hip and at 91.2\% for the right hip, a difference of 50.2\%. A difference close to 50\% means that the offset of the two models is half a cycle. This  indicates that the two hips follow a similar pattern, shifted by half a stride.
+
+% \begin{table}[!ht]
+% \centering
+% \caption{Amplitude, timing and share of variation for each harmonic of the Left-Fourier and Right-Fourier models where $K = \text{number of harmonics}$. Peak is the first peak of each harmonic, as a percentage of the gait cycle.}
+% \label{tab:harmonics}
+% \begin{tabular}{c|rrr|rrr}
+% \hline
+%  & \multicolumn{3}{c|}{Left-Fourier ($K = 3$)} & \multicolumn{3}{c}{Right-Fourier ($K = 5$)} \\
+% Harmonic & Amp.\ ($^\circ$) & Peak (\%) & Share (\%) & Amp.\ ($^\circ$) & Peak (\%) & Share (\%) \\
+% \hline
+% 1 & 21.51 & 41.0 & 88.6 & 21.76 & 91.2 & 88.5 \\
+% 2 &  7.11 & 30.2 &  9.7 &  7.11 & 30.3 &  9.4 \\
+% 3 &  2.98 & 25.9 &  1.7 &  3.00 &  9.1 &  1.7 \\
+% 4 &   --  &  --  &  --  &  0.69 & 14.7 &  0.1 \\
+% 5 &   --  &  --  &  --  &  1.18 &  7.7 &  0.3 \\
+% \hline
+% \end{tabular}
+% \end{table}
+
+\subsection{LSTM Feature Importance}
+The feature importance of the LSTM model trained on the left hip data (Left-LSTM) and the model trained on the right hip data (Right-LSTM) are evaluated using SHAP values. The SHAP values for the Left-LSTM and Right-LSTM are summarized in Figure~\ref{fig:left_lstm_shap} and Figure~\ref{fig:right_lstm_shap}, respectively. 
+
+The SHAP values for the Left-LSTM model and Right-LSTM model are interesting as they reveal that the predictors for the different hips do not share the same importance. In the Left-LSTM, percent gait is the most important feature by a large amount as seen by the spread of SHAP values in Figure~\ref{fig:left_lstm_shap}. The remaining predictors from the Left-LSTM show little spread in their SHAP values, indicating less importance. The SHAP values from Figure~\ref{fig:right_lstm_shap} for the Right-LSTM show more contribution from combined FSR and motor angle towards the final prediction. The spread of SHAP values of these predictors are greater from the Right-LSTM than from the Left-LSTM. The importance of percent gait is lower in predictions from the Right-LSTM model than in predictions from the Left-LSTM model, as seen by the smaller spread in SHAP values from the Right-LSTM. The SHAP values of the percent gait in both the Left-LSTM and Right-LSTM show an overlap between high percent gait values and low percent gait values. The SHAP values of combined FSR and motor angle from the Right-LSTM exhibit a more interpretable pattern. The smaller the motor angle, the more likely the Right-LSTM is to predict a smaller true hip angle and the larger the motor angle, the more likely the model is to predict a larger true hip angle. The larger the combined FSR, the more likely the Right-LSTM is to predict a smaller hip angle and the smaller the combined FSR, the more likely the model is predict a larger true hip angle.
+
+% This is expected and originates from natural walking mechanics. When a person begins their step the percent gait is low and
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[t]{0.49\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{LSTM_plots/left_hip_lstm_beeswarm.pdf}
+        \caption{Left hip}
+        \label{fig:left_lstm_shap}
+    \end{subfigure}%
+    \hfill
+    \begin{subfigure}[t]{0.49\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{LSTM_plots/right_hip_lstm_beeswarm.pdf}
+        \caption{Right hip}
+        \label{fig:right_lstm_shap}
+    \end{subfigure}
+    \caption{SHAP values for the LSTM models trained on the left and right hip data. Each point represents a predictor value from the test data and its SHAP value. The tighter the spread, the less impact the predictor has on the predicted true hip angle.}
+    \label{fig:lstm_shap}
+\end{figure}
+
+\subsection{XGBoost Feature Importance}
+The feature importance of the Left-XGBoost and Right-XGBoost models are summarized in Figure~\ref{fig:left_xgb_gain} and Figure~\ref{fig:right_xgb_gain}, respectively. The feature importance of both XGBoost models reveals that percent gait is the most important predictor by a large amount, accounting for 96.10\% and 91.68\% of the total gain in the Left-XGBoost and Right-XGBoost, respectively. The remaining predictors from the Left-XGBoost contribute little to the total gain, with combined FSR being the second most important predictor, accounting for 2.19\%. The Right-XGBoost shows a greater contribution from motor angle, accounting for 7.05\% of the total gain compared to 0.53\% in the Left-XGBoost. Motor torque and delta time show relatively little importance in both models.
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[t]{0.49\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{XGBoost_plots/left_hip_xgb_gain.pdf}
+        \caption{Left hip}
+        \label{fig:left_xgb_gain}
+    \end{subfigure}%
+    \hfill
+    \begin{subfigure}[t]{0.49\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{XGBoost_plots/right_hip_xgb_gain.pdf}
+        \caption{Right hip}
+        \label{fig:right_xgb_gain}
+    \end{subfigure}
+    \caption{Feature importance for the XGBoost models trained on the left and right hip data.}
+    \label{fig:xgb_gain}
+\end{figure}
+
+\subsection{TCN Feature Importance}
+The feature importance of the TCN model trained on the left hip data (Left-LSTM) and the model trained on the right hip data (Right-LSTM) are evaluated using SHAP values. The SHAP values for the Left-LSTM and Right-LSTM are summarized in Figure~\ref{fig:left_tcn_shap} and Figure~\ref{fig:right_tcn_shap}, respectively. 
+
+The SHAP values for the Left-LSTM model and Right-LSTM model are both heavily reliant on percent gait. Combined FSR, Motor Torque, and Motor Angle also have considerable effects on the outcome of the model. Delta Time showed little impact on the prediction of the model. The importance of these features can be found in Figure~\ref{fig:left_tcn_shap}. Motor Angle and Motor Torque importance is flipped in between left and right models however their importance appears to be very similar in both models. These results are expected as the change in time does not directly impact the change in the true angle where as the true angle is expected to be different with changes in combined fsr values and at different points in the gait cycle.
+
+% This is expected and originates from natural walking mechanics. When a person begins their step the percent gait is low and
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[t]{0.49\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{TCN_plots/ShapLeft.pdf}
+        \caption{Left hip}
+        \label{fig:left_tcn_shap}
+    \end{subfigure}%
+    \hfill
+    \begin{subfigure}[t]{0.49\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{TCN_plots/ShapRight.pdf}
+        \caption{Right hip}
+        \label{fig:right_tcn_shap}
+    \end{subfigure}
+    \caption{SHAP values for the TCN models trained on the left and right hip data. Each point represents a predictor value from the test data and its SHAP value. The tighter the spread, the less impact the predictor has on the predicted true hip angle.}
+    \label{fig:tcn_shap}
+\end{figure}
+
+\subsection{Summary of Model Performance}
+
+Table~\ref{tab:model_performance} summarizes the cross-validation and the final model performance of our models. The XGBoost model performs best on the right hip data while the TCN performs better on the left hip data. Most of the models predict the true right hip angle with less error than the left. This is likely caused by better reading obtained by the right hip sensor as the left hip sensor is less stable which can affect measurements. In general, the differences in RMSE between models are small with the largest being between the Left-XGBoost and Left-TCN. The two models only have a difference in RMSE of about 1.2 degrees.
+
+\begin{table}[H]
+\centering
+\begin{threeparttable}
+
+\caption{Summary of the predictive performance of the models. All RMSE values are expressed in degrees. RMSE denotes root mean squared error. The lower the RMSE the better the predictions.}
+\label{tab:model_performance}
+
+\small
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.25}
+
+\begin{tabularx}{\textwidth}{
+    >{\raggedright\arraybackslash}X
+    *{8}{S[table-format=1.4]}
+}
+
+\toprule
+
+\multirow{2}{*}{\textbf{Performance metric}}
+& \multicolumn{2}{c}{\textbf{Linear}}
+& \multicolumn{2}{c}{\textbf{LSTM}}
+& \multicolumn{2}{c}{\textbf{XGBoost}}
+& \multicolumn{2}{c}{\textbf{TCN}} \\
+
+\cmidrule(lr){2-3}
+\cmidrule(lr){4-5}
+\cmidrule(lr){6-7}
+\cmidrule(lr){8-9}
+
+& {Left} & {Right}
+& {Left} & {Right}
+& {Left} & {Right}
+& {Left} & {Right} \\
+
+\midrule
+
+% Final training RMSE
+% & {--} & {--}
+% & {--} & {--}
+% & 4.1688 & 3.7748
+% & 3.6122 & 3.8824 \\
+
+Final testing RMSE
+& 5.332 & 3.838
+& 5.019 & 3.854
+& 5.3666 & 3.7901
+& 4.1295 & 4.3274 \\
+
+\bottomrule
+
+\end{tabularx}
+
+% \begin{tablenotes}[flushleft]
+% \footnotesize
+% \item \textit{Note:} All RMSE values  are expressed in degrees. RMSE denotes root mean squared error.
+% \end{tablenotes}
+
+\end{threeparttable}
+\end{table}
+
+
+
+%------------------------------------------------------------------------------%
+\section{Conclusions and Discussion}\label{sec:conclusions}
+%------------------------------------------------------------------------------%
+
+% \subsection{Discussion of LSTM Results}
+% %discuss total error and inter-side reliability
+% The results of the LSTM models showed that the LSTM architecture was sufficient to predict the true hip angle based on the collected features. The SHAP results show that the LSTM models were able to find different features more important to predicting the hip angle for different sides. On the left side the percent gait dominates the prediction value as its SHAP value range is three times greater than the next closest SHAP value range. However on the right hip the percent gait is the third most important feature for prediction with a smaller range than motor angle and combined FSR features. The right side performed much better than the left side model. This suggests that the left side model may have been overly dependant on the percent gait feature as the right side model has a much more balanced feature importance.
+
+% \subsection{Discussion of XGBoost Results}
+
+% The results obtained from the XGBoost models show that percent gait is the most important predictor of the true hip angle for both hips. This is consistent with the cyclic nature of walking, where the position of the hip is closely related to the progression of the gait cycle. An interesting observation is the greater importance of motor angle in the Right-XGBoost than in the Left-XGBoost, a pattern also observed in the SHAP values obtained from the LSTM models.The Right-XGBoost exhibits lower validation and testing RMSE values than the Left-XGBoost, suggesting better predictive performance on its respective data. Despite these differences, both models are capable of reproducing the general pattern of hip movement during walking.The large importance of percent gait raises an important consideration for implementing the XGBoost models in the hip exoskeleton control algorithm. Since both models rely heavily 
+% on percent gait, inaccuracies in estimating the progression of the gait cycle during real-time operation may affect their predictive performance. More detailed evaluations are necessary for different walking speeds, assistance levels, and walking patterns to determine the suitability of XGBoost models for real-time hip angle prediction.
+
+% \subsection{Discussion of TCN Results}
+
+% The results of the TCN model show that the model can reliably predict the true hip angle with relatively low error. The differences in left and right hip angle RMSE is low suggesting that the model architecture was appropriate for adapting to changes in importance of features. This can be further seen in the SHAP results for the TCN model, where the importance values of the motor torque and angle feature are flipped. This follows the literature as a similar model architecture was used to predict an exoskeleton user's biological torque about multiple joints on both sides of the body \cite{molinaroTaskAgnostic}. This model can be used to inform a control algorithm similar in which the angle and interpretability are important to the framework of the control scheme.
+
+\subsection{Discussion of Model Results}
+
+The TCN model had the best overall performance with a mean RMSE between the left and right sides of 4.228. There is little difference between the left side and right side TCN model performances which suggests that the TCN can adapt to differences in walking styles. The other models all performed better on the right side model than the TCN did for either model with the XGBoost performing the best on the right side model. However the TCN model perfromed better on the left side model than any other model. The linear regression model performed the worst of all the models with a mean RMSE between the left and right sides of 4.673. However, this difference is relatively small and the computational improvements gained from the simpler model justify the slight reduction in model performance.
+
+The linear model was the simplest model and easiest to interpret. The XGBoost model was larger than the linear model but smaller than the other machine learning models. TCN was the third smallest model while being an order of magnitude larger than the XGBoost model but still two orders of magnitude smaller than the LSTM model. The small size of the linear model would allow the model to perform much faster than the other models assessed.
+
+The recommendation from these results is that the linear model be implemented on the exoskeleton due to its simple architecture and ability to compute the predicted hip angle quickly.
+
+% TODO: Update Key findings, limitations, and future work.
+
+\subsection{Limitations and Future Work}
+
+All models in this paper are limited by the data collection available for training. The data was collected in a single session from one participant who was familiar with the exoskeleton devices which can introduce unintended bias due in the model learning. Attempt to minimize this bias include randomizing the training vs testing data and using cross-fold validation in training the models. Future work should include multiple sessions for each participant and include different participants with varying familiarity of the exoskeleton device. Another limitation is that the percent gait was calculated after the completion of the trial when the duration of each step was known. However, in real-time use of these models the percent gait will have to be estimated based on the duration of previous steps and the time from the start of the current step.
+
+One common finding was that across all models the percent gait was heavily weighted as an important feature for prediction of the true hip angle. It was also common across all models that the delta time feature was the least important feature in predicting the true hip angle. Future work should study the effects of leaving out different features to see if the models size can be reduced by removing unimportant features.
+
+None of these models were tested onboard the device while the device was in use. It is important to acknowledge that biomechanics data is never perfectly repeatable and that each model may respond differently to changes in biomechanics noise found during real-time walking data.
+
+%------------------------------------------------------------------------------%
+% \section*{Acknowledgements}
+%------------------------------------------------------------------------------%
+
+% TODO: Optional acknowledgements.
+
+%------------------------------------------------------------------------------%
+% References
+%------------------------------------------------------------------------------%
+\spacingset{1.2}
+
+\bibliographystyle{apalike}
+\bibliography{Project_references}
+
+%------------------------------------------------------------------------------%
+\appendix
+%------------------------------------------------------------------------------%
+\section*{Appendix}\label{sec:appendix}
+We use the appendix to present information that we were unable to present in the main paper. In this section we present our model diagnostic findings and code used for this project.
+
+\subsection*{A.1.1 Linear Model Diagnostics}\label{sec:lin_model_diag}
+We examine the fitted residuals vs the actual residuals using diagnostic plots in Figure~\ref{fig:linear_model_diagnostics}. The residuals for both models appear to be independent and identically distributed around mean zero. There is some concern for departure from normality in the tails of both models. For the Left-Fourier there is concern in the right tail and in the Right-Fourier there strong concern in the left tail. While there is concern, these departures are acceptable. A pairs plot for the right hip data is also included as supporting material for Section~\ref{sec:linear_model_methods}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{EDA/right_hip_ggpairs.pdf}
+    \caption{Correlation diagnostics for right hip data}
+    \label{fig:right_hip_gg}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{EDA/left_hip_ggpairs.pdf}
+    \caption{Correlation diagnostics for left hip data}
+    \label{fig:left_hip_gg}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[t]{0.49\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{linear_model_diagnostics/left_forward_diagnostics.pdf}
+        \caption{Left-Fourier}
+        \label{fig:left_lin_dia}
+    \end{subfigure}%
+    \hfill
+    \begin{subfigure}[t]{0.49\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{linear_model_diagnostics/right_forward_diagnostics.pdf}
+        \caption{Right-Fourier}
+        \label{fig:right_lin_dia}
+    \end{subfigure}
+    \caption{Residual diagnostic plot for Left-Fourier and Right-Fourier models.}
+    \label{fig:linear_model_diagnostics}
+\end{figure}
+
+\subsection*{A.1.2 Linear Model Forward Selection}\label{sec:lin_model_selection}
+We select predictors for both the Left-Fourier and Right-Fourier models using forward selection. We first use forward selection to fit an increasing number of harmonics until the BIC stops decreasing. Table~\ref{tab:left_harmonic_selection} shows that the BIC stops decreasing after five harmonics. Table~\ref{tab:right_harmonic_selection} shows that the BIC stops decreasing after eight harmonics. Table~\ref{tab:left_forward_selection} shows that no additional predictors improve model selection. Table~\ref{tab:right_forward_selection} shows that motor angle does improve model selection.
+
+\begin{table}[H]
+\centering
+\caption{Forward selection of the number of harmonics, $K$, for the left hip model.
+Harmonics were added one at a time until adding a harmonic increased the BIC.
+$\Delta$BIC is the difference from the lowest BIC, and the selected model is shown in bold.}
+\label{tab:left_harmonic_selection}
+\begin{tabular}{crrr}
+\hline
+$K$ & Coefficients & BIC & $\Delta$BIC \\
+\hline
+0 &  1 & 36788.54 & 10905.19 \\
+1 &  3 & 29488.68 &  3605.32 \\
+2 &  5 & 26743.71 &   860.35 \\
+3 &  7 & 26037.78 &   154.43 \\
+4 &  9 & 26034.01 &   150.66 \\
+\textbf{5} & \textbf{11} & \textbf{25883.35} & \textbf{0.00} \\
+6 & 13 & 25893.36 &    10.01 \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{table}[!ht]
+\centering
+\caption{Forward selection of the number of harmonics, $K$, for the right hip model.
+Harmonics were added one at a time until adding a harmonic increased the BIC.
+$\Delta$BIC is the difference from the lowest BIC, and the selected model is shown in bold.
+The motor angle term was added after $K$ was selected and is not included here.}
+\label{tab:right_harmonic_selection}
+\begin{tabular}{crrr}
+\hline
+$K$ & Coefficients & BIC & $\Delta$BIC \\
+\hline
+0 &  1 & 45718.77 & 13870.59 \\
+1 &  3 & 36617.91 &  4769.73 \\
+2 &  5 & 33027.54 &  1179.37 \\
+3 &  7 & 32075.38 &   227.20 \\
+4 &  9 & 32030.80 &   182.62 \\
+5 & 11 & 31877.05 &    28.88 \\
+6 & 13 & 31872.94 &    24.76 \\
+7 & 15 & 31867.12 &    18.95 \\
+\textbf{8} & \textbf{17} & \textbf{31848.18} & \textbf{0.00} \\
+9 & 19 & 31864.27 &    16.09 \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Forward selection of additional predictors for the left hip model, starting
+from the harmonic model with $K = 5$. At each step, every remaining predictor was tried on
+its own, and the one with the lowest BIC was added if it lowered the BIC. $\Delta$BIC is the
+change in BIC from adding the predictor to the current model, and the option chosen at each
+step is shown in bold. No predictor lowered the BIC, so none was added.}
+\label{tab:left_forward_selection}
+\begin{tabular}{clrrrr}
+\hline
+Step & Model & Sum of Sq & RSS & BIC & $\Delta$BIC \\
+\hline
+1 & \textbf{Current model} & -- & \textbf{98740} & \textbf{25883.35} & -- \\
+  & + Motor Torque & 32.3 & 98708 & 25890.31 & 6.96 \\
+  & + Motor Angle  & 13.6 & 98727 & 25891.13 & 7.78 \\
+  & + Delta Time   &  0.2 & 98740 & 25891.71 & 8.36 \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Forward selection of additional predictors for the right hip model, starting
+from the harmonic model with $K = 8$. At each step, every remaining predictor was tried on
+its own, and the one with the lowest BIC was added if it lowered the BIC. $\Delta$BIC is the
+change in BIC from adding the predictor to the current model, and the option chosen at each
+step is shown in bold. Motor angle was added at step 1. Adding delta time at step 2 did not
+lower the BIC, so selection stopped.}
+\label{tab:right_forward_selection}
+\begin{tabular}{clrrrr}
+\hline
+Step & Model & Sum of Sq & RSS & BIC & $\Delta$BIC \\
+\hline
+1 & Current model & -- & 113955 & 31848.18 & -- \\
+  & \textbf{+ Motor Angle} & \textbf{14490.5} & \textbf{99465} & \textbf{31125.08} & \textbf{$-$723.10} \\
+  & + Delta Time  & 1.2 & 113954 & 31856.71 & 8.53 \\
+\hline
+2 & \textbf{Current model} & -- & \textbf{99465} & \textbf{31125.08} & -- \\
+  & + Delta Time  & 0.8 & 99464 & 31133.63 & 8.55 \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection*{A.1.3 Cross-Validation Performance for LSTM}\label{sec:lstm_cv}
+
+The performance of the Left-LSTM and Right-LSTM models is evaluated using $5 \times 2$ cross-validation. The training and validation RMSE values obtained across the ten runs are summarized 
+in Figure~\ref{fig:left_lstm_cv} and Figure~\ref{fig:right_lstm_cv}, respectively.
+Both models show lower RMSE values on the training data than on the validation data. The Left-LSTM has a mean training RMSE of $4.3808^\circ$ and a mean validation RMSE of $5.7591^\circ$, while the Right-LSTM has a mean training RMSE of $4.4158^\circ$ 
+and a mean validation RMSE of $4.7171^\circ$. The spread of the validation RMSE values from the Right-LSTM is smaller than that 
+from the Left-LSTM, with standard deviations of $0.3034^\circ$  and $0.5242^\circ$, respectively. The lower validation RMSE and smaller spread suggest that the Right-LSTM exhibits better and more consistent predictive performance.
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[t]{0.49\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{LSTM_plots/left_hip_lstm_5x2cv_boxplots.pdf}
+        \caption{Left hip}
+        \label{fig:left_lstm_cv}
+    \end{subfigure}%
+    \hfill
+    \begin{subfigure}[t]{0.49\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{LSTM_plots/right_hip_lstm_5x2cv_boxplots.pdf}
+        \caption{Right hip}
+        \label{fig:right_lstm_cv}
+    \end{subfigure}
+    \caption{Distribution of training and validation RMSE values obtained from the $5 \times 2$ cross-validation of the LSTM models trained on the left and right hip data. }
+    \label{fig:lstm_cv}
+\end{figure}
+
+\subsection*{A.1.4 Cross-Validation Performance for XGBoost}\label{sec:xgb_cv}
+
+The performance of the Left-XGBoost and Right-XGBoost models is evaluated using $5 \times 2$ cross-validation. The training and validation RMSE values obtained across the ten runs are summarized 
+in Figure~\ref{fig:left_xgb_cv} and Figure~\ref{fig:right_xgb_cv}, respectively.
+Both models show lower RMSE values on the training data than on the validation data. The Left-XGBoost has a mean training RMSE of $3.6928^\circ$ and a mean validation RMSE of $5.4367^\circ$, while the Right-XGBoost has a mean training RMSE of $3.4308^\circ$ 
+and a mean validation RMSE of $4.4967^\circ$. The spread of the validation RMSE values from the Right-XGBoost is smaller than that 
+from the Left-XGBoost, with standard deviations of $0.2459^\circ$  and $0.5553^\circ$, respectively. The lower validation RMSE and smaller spread suggest that the Right-XGBoost exhibits better and more consistent predictive performance across the held-out gait 
+cycles in this experiment.
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[t]{0.49\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{XGBoost_plots/left_hip_xgb_5x2cv_boxplots.pdf}
+        \caption{Left hip}
+        \label{fig:left_xgb_cv}
+    \end{subfigure}%
+    \hfill
+    \begin{subfigure}[t]{0.49\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{XGBoost_plots/right_hip_xgb_5x2cv_boxplots.pdf}
+        \caption{Right hip}
+        \label{fig:right_xgb_cv}
+    \end{subfigure}
+    \caption{Distribution of training and validation RMSE values obtained from the $5 \times 2$ cross-validation of the XGBoost models trained on the left and right hip data. }
+    \label{fig:xgb_cv}
+\end{figure}
+
+\subsection*{A.1.5 Cross-Validation Performance for TCN}\label{sec:tcn_cv}
+
+results here
+
+\subsection*{A.2 Key R and Python scripts for models}
+Key code used for data cleaning, exploratory data analysis, models, and model fitting are included. We do not have the space to include all code used for this paper. For the inclined reader, all the code and figures used for this paper can be found at \url{https://github.com/gracesonMule/STA.571_project.git}
+
+\subsubsection*{A.2.1 Data Cleaning}\label{sec:cleaning_script}
+
+\begin{verbatim}
+    ```{r}
+    add_id <- function(df, start = 0, marker = -25) {
+      # TRUE for rows where every value equals the marker
+      is_marker <- rowSums(df == marker, na.rm = TRUE) == ncol(df)
+    
+      # Each marker row starts a new sample
+      id <- cumsum(is_marker)
+    
+      # If the data doesn't begin with a marker row, the first rows still count as a sample
+      if (!is_marker[1]) id <- id + 1
+    
+      out <- df[!is_marker, , drop = FALSE]
+      out <- cbind(id = id[!is_marker] + start, out)
+      rownames(out) <- NULL
+      out
+    }
+    
+    add_ids <- function(train_df, test_df, marker = -25) {
+      test_out <- add_id(test_df, start = 0, marker = marker)
+      last_test_id <- max(test_out$id)
+      train_out <- add_id(train_df, start = last_test_id, marker = marker)
+      
+      list(train = train_out, test = test_out)
+    }
+    ```
+    
+    ```{r}
+    data_path <- file.path('..', 'data', 'raw', 'test', 'testingDataLeftHipAngle.csv')
+    test_left_hip <- read.csv(data_path)
+    
+    data_path <- file.path('..', 'data', 'raw', 'train', 'trainingDataLeftHipAngle.csv')
+    train_left_hip <- read.csv(data_path)
+    
+    left_hip_data <- add_ids(train_left_hip, test_left_hip)
+    train_left_hip <- left_hip_data$train
+    test_left_hip <- left_hip_data$test
+    
+    
+    data_path <- file.path('..', 'data', 'raw', 'test', 'testingDataRightHipAngle.csv')
+    test_right_hip <- read.csv(data_path)
+    
+    data_path <- file.path('..', 'data', 'raw', 'train', 'trainingDataRightHipAngle.csv')
+    train_right_hip <- read.csv(data_path)
+    
+    right_hip_data <- add_ids(train_right_hip, test_right_hip)
+    train_right_hip <- right_hip_data$train
+    test_right_hip <- right_hip_data$test
+    ```
+    \end{verbatim}
+    
+    \subsubsection*{Linear Model Functions}\label{sec:lin_model_funcs}
+    
+    \begin{verbatim}
+    # Fourier Model Fitting
+    ```{r}
+    # Fourier regression of the response on percent of gait cycle
+    #
+    #   y = a0 + sum_{j=1}^{k} [ a_j cos(2*pi*j*x / P) + b_j sin(2*pi*j*x / P) ] + error
+    fourier_formula <- function(k, x, y, period) {
+      xb <- paste0("`", x, "`")
+      yb <- paste0("`", y, "`")
+    
+      if (k == 0) {
+        rhs <- "1"  # intercept only
+      } else {
+        terms <- unlist(lapply(seq_len(k), function(j) {
+          c(sprintf("cos(2 * pi * %d * %s / %g)", j, xb, period),
+            sprintf("sin(2 * pi * %d * %s / %g)", j, xb, period))
+        }))
+        rhs <- paste(terms, collapse = " + ")
+      }
+    
+      as.formula(paste(yb, "~", rhs))
+    }
+    
+    
+    # Fit a Fourier regression with k harmonics
+    fit_fourier <- function(df, k, x = "Percent.Gait", y = "True.Hip.Angle", period = 100) {
+      missing_cols <- setdiff(c(x, y), names(df))
+      if (length(missing_cols) > 0) {
+        stop("Column(s) not found: ", paste(missing_cols, collapse = ", "))
+      }
+      if (k < 0 || k != round(k)) stop("k must be a non-negative whole number.")
+    
+      lm(fourier_formula(k, x, y, period), data = df)
+    }
+    
+    
+    # Choose the number of harmonics by forward selection with BIC
+    select_harmonics <- function(df, k_max = 10, x = "Percent.Gait", y = "True.Hip.Angle",
+                                 period = 100) {
+      best_k   <- 0
+      best_fit <- fit_fourier(df, 0, x, y, period)
+      best_bic <- BIC(best_fit)
+      history  <- data.frame(k = 0, n_params = 1, BIC = best_bic)
+    
+      for (k in seq_len(k_max)) {
+        fit <- fit_fourier(df, k, x, y, period)
+        bic <- BIC(fit)
+        history <- rbind(history, data.frame(k = k, n_params = 2 * k + 1, BIC = bic))
+    
+        if (bic < best_bic) {
+          best_k   <- k
+          best_fit <- fit
+          best_bic <- bic
+        } else {
+          break  # adding this harmonic did not improve BIC
+        }
+      }
+    
+      history$delta_BIC <- history$BIC - min(history$BIC)
+      print(history, row.names = FALSE)
+      message("Selected k = ", best_k, " harmonic(s)",
+              if (best_k == k_max) " (reached k_max; consider increasing it)" else "")
+    
+      invisible(list(k = best_k, model = best_fit, history = history))
+    }
+    ```
+
+    # Model Prediction Vs Actual With 95\% PI
+    ```{r}
+    # Predict one step of the test set with a prediction interval
+    predict_step <- function(model, test_df, id, level = 0.95) {
+      step_df <- test_df[test_df$id == id, , drop = FALSE]
+      if (nrow(step_df) == 0) stop("No rows in test_df with id == ", id)
+    
+      pred <- predict(model, newdata = step_df, interval = "prediction", level = level)
+      cbind(step_df, as.data.frame(pred))
+    }
+    
+    
+    # Plot predictions and prediction interval over the true response for one step
+    plot_prediction <- function(pred_df, hip, id,
+                                x = "Percent.Gait", y = "True.Hip.Angle",
+                                x_lab = "Percent Gait (%)", y_lab = "Hip Angle",
+                                level = 0.95) {
+      pred_df  <- pred_df[order(pred_df[[x]]), ]
+      pi_label <- paste0(level * 100, "% prediction interval")
+    
+      p <- ggplot(pred_df, aes(x = .data[[x]])) +
+        geom_ribbon(aes(ymin = lwr, ymax = upr, fill = pi_label), alpha = 0.3) +
+        geom_line(aes(y = fit, color = "Predicted"), linewidth = 0.8) +
+        geom_point(aes(y = .data[[y]], color = "True"), size = 1) +
+        scale_fill_manual(values = setNames("steelblue", pi_label), name = NULL) +
+        scale_color_manual(values = c(Predicted = "steelblue4", True = "black"), name = NULL) +
+        # Show a line for "Predicted" and a point for "True" in the legend
+        guides(color = guide_legend(override.aes = list(linetype = c("solid", "blank"),
+                                                        shape = c(NA, 16)))) +
+        labs(x = x_lab, y = y_lab) +
+        theme_bw() +
+        theme(legend.position = "bottom")
+    
+      out_dir <- file.path("..", "figures", "linear_model_predictions")
+      dir.create(out_dir, recursive = TRUE, showWarnings = FALSE)
+      out_file <- file.path(out_dir, paste0(hip, "_", id, "_prediction.pdf"))
+    
+      ggsave(out_file, plot = p, width = 7, height = 4.5)
+      message("Saved: ", out_file)
+    
+      invisible(p)
+    }
+    ```
+
+    # Test RMSE
+    ```{r}
+    # Root mean square error of the model's predictions on the test set
+    test_rmse <- function(model, test_df, y = "True.Hip.Angle", by_id = FALSE) {
+      if (!y %in% names(test_df)) stop("Column '", y, "' not found in test_df.")
+    
+      pred  <- predict(model, newdata = test_df)
+      resid <- test_df[[y]] - pred
+      rmse  <- sqrt(mean(resid^2, na.rm = TRUE))
+    
+      cat("Test RMSE:", round(rmse, 3), "\n")
+      if (!by_id) return(invisible(rmse))
+    
+      per_step <- data.frame(
+        id   = unique(test_df$id),
+        RMSE = sapply(split(resid, test_df$id)[as.character(unique(test_df$id))],
+                      function(r) sqrt(mean(r^2, na.rm = TRUE)))
+      )
+      print(per_step, row.names = FALSE)
+    
+      invisible(list(rmse = rmse, by_id = per_step))
+    }
+    ```
+
+    # Model Diagnostic Plots
+    ```{r}
+    model_dia <- function(model){
+      plot(model, sub.caption = "", caption="")
+      
+      # Extract the residuals
+      model_residuals <- resid(model)
+      
+      # Create the histogram
+      hist(model_residuals, 
+           main = " ", 
+           xlab = "Residuals", 
+           col = "steelblue", 
+           breaks = 20)
+    }
+    ```
+\end{verbatim}
+
+\subsubsection*{A.2.2 Linear Model Fitting}\label{sec:lin_model_fitting}
+
+\begin{verbatim}
+    # Left Model
+    ```{r}
+    res <- select_harmonics(train_left_hip, k_max = 10)
+    ```
+    
+    ```{r}
+    left_model <- fit_fourier(train_left_hip, 3)
+    summary(left_model)
+    ```
+    
+    # Right Model
+    ```{r}
+    res <- select_harmonics(train_right_hip, k_max = 10)
+    ```
+    
+    ```{r}
+    right_model <- fit_fourier(train_right_hip, 5)
+    summary(right_model)
+    ```
+\end{verbatim}
+
+\subsubsection*{A.2.3 Linear Model Predictions}
+
+\begin{verbatim}
+    # Left Hip Single Prediction
+    ```{r}
+    left_id = 2
+    left_pred <- predict_step(left_model, test_left_hip, id = left_id)
+    plot_prediction(left_pred, hip = "left", id = left_id)
+    ```
+    
+    # Left Hip RMSE
+    ```{r}
+    test_rmse(left_model, test_left_hip)                # Test RMSE: ...
+    test_rmse(left_model, test_left_hip, by_id = TRUE)  # also prints the RMSE of each step
+    ```
+    
+    
+    # Right Hip Single Prediction
+    ```{r}
+    right_id = 2
+    right_pred <- predict_step(right_model, test_right_hip, id = right_id)
+    plot_prediction(right_pred, hip = "right", id = right_id)
+    ```
+    
+    # Right Hip RMSE
+    ```{r}
+    test_rmse(right_model, test_right_hip)                # Test RMSE: ...
+    test_rmse(right_model, test_right_hip, by_id = TRUE)  # also prints the RMSE of each step
+    ```
+\end{verbatim}
+
+\subsubsection*{Linear Model Diagnostics}
+\begin{verbatim}
+    # Left Hip Diagnostics
+    ```{r}
+    options(repr.plot.width = 9, repr.plot.height = 9, repr.plot.res = 150)
+    
+    model_dia(left_model)
+    ```
+    
+    # Right Hip Diagnostics
+    ```{r}
+    options(repr.plot.width = 9, repr.plot.height = 9, repr.plot.res = 150)
+    
+    model_dia(right_model)
+    ```
+\end{verbatim}
+
+\subsubsection*{A.2.4 LSTM Model}
+
+\begin{verbatim}
+    class LSTMRegressor(nn.Module):
+    """LSTM followed by a linear layer that maps the last hidden state to the output."""
+
+    def __init__(self, input_size, hidden_size=64, num_layers=1, output_size=1, dropout=0.0):
+        super().__init__()
+        self.lstm = nn.LSTM(
+            input_size=input_size,
+            hidden_size=hidden_size,
+            num_layers=num_layers,
+            batch_first=True,  # input shape: (batch, seq_len, input_size)
+            dropout=dropout if num_layers > 1 else 0.0,
+        )
+        self.fc = nn.Linear(hidden_size, output_size)
+
+    def forward(self, x):
+        out, _ = self.lstm(x)        # (batch, seq_len, hidden_size)
+        last = out[:, -1, :]         # last timestep: (batch, hidden_size)
+        return self.fc(last)         # (batch, output_size)
+
+    def cross_validate(windows, model_params, n_repeats=5, n_folds=2, device='cpu',
+                       base_seed=412, seed_each_run=True,
+                       target_col=['True Hip Angle'], id_col='id'):
+        """Run 5x2 cross-validation, split by sample id, and return the best metrics per run.
+    
+        windows: DataFrame from make_windows(). seq_len must match the one used
+        there, target_cols must name its target column(s) and id_col its id column.
+        """
+        seq_len, hidden_size, num_layers, _, batch_size, _, _, _, _, _ = (
+                model_params.values()
+            )
+    
+        X, y, groups = windows_to_arrays(windows, seq_len, target_col, id_col)
+    
+        n_runs = n_repeats * n_folds
+        n_features = X.shape[2]
+        fold_results = []
+    
+        for repeat, fold, tr, va in make_5x2_splits(groups, n_repeats, n_folds, base_seed):
+            run = repeat * n_folds + fold
+            print(f"\n--- Repeat {repeat + 1}/{n_repeats}, "
+                  f"Fold {fold + 1}/{n_folds}  (run {run + 1}/{n_runs}) ---")
+    
+            # Fit the scaler on the training half only, per feature
+            scaler = StandardScaler().fit(X[tr].reshape(-1, n_features))
+            X_tr = torch.tensor(_scale(scaler, X[tr]))
+            X_va = torch.tensor(_scale(scaler, X[va]))
+            y_tr = torch.tensor(y[tr], dtype=torch.float32)
+            y_va = torch.tensor(y[va], dtype=torch.float32)
+    
+            # Reseed so weight init and shuffling are reproducible per run
+            if seed_each_run:
+                torch.manual_seed(base_seed + run)
+    
+            train_loader = DataLoader(TensorDataset(X_tr, y_tr), batch_size=batch_size, shuffle=True)
+            val_loader = DataLoader(TensorDataset(X_va, y_va), batch_size=batch_size, shuffle=False)
+    
+            # X_tr.shape[2] is n_features + 1: _scale() adds the padding channel
+            model = LSTMRegressor(input_size=X_tr.shape[2], hidden_size=hidden_size,
+                                  num_layers=num_layers, output_size=y.shape[1]).to(device)
+            metrics, _ = train_one_fold(model, train_loader, val_loader, device, model_params)
+    
+            metrics.update({'repeat': repeat + 1, 'fold': fold + 1, 'run': run + 1,
+                            'n_train': len(tr), 'n_val': len(va),
+                            'n_train_ids': len(np.unique(groups[tr])),
+                            'n_val_ids': len(np.unique(groups[va]))})
+            print(f"  {metrics['n_train_ids']} train ids / {metrics['n_val_ids']} val ids"
+                  f" -> best epoch {metrics['epoch']}: val_rmse={metrics['val_rmse']:.4f}")
+            fold_results.append(metrics)
+    
+        return fold_results
+
+    def compute_shap(model, train_df, explain_data, feature_cols, model_params, scaler=None,
+             target_col=['True Hip Angle'], id_col='id', n_background=200,
+             nsamples=200, max_windows_per_sample=None, seed=412):
+        """SHAP values of one trained model, computed on whole datasets.
+    
+        Take the final model, draw a background sample from its training data, 
+        and explain every window of the data passed in.
+    
+        model:        trained LSTMRegressor, e.g. from train_final_model()
+        train_df:     the data the model was trained on; the background comes from it
+        explain_data: a DataFrame, or a dict of named DataFrames to explain. Each
+                      is windowed separately, so sample ids may repeat between them.
+        model_params: the same dict given to train_final_model() (only seq_len is used)
+        scaler:       the scaler returned by train_final_model(). If None, it is
+                      refitted on train_df exactly as train_final_model() fits it,
+                      so a model loaded from its saved weights can be explained too.
+        n_background: number of randomly drawn training windows in the background
+        nsamples:     expected-gradients samples per explained window
+        max_windows_per_sample: explain at most this many randomly chosen windows
+                      per sample (None = every window)
+    
+        Uses shap.GradientExplainer (expected gradients) on a CPU copy of the
+        model. Each explained window gets one SHAP value per feature: the sum of
+        that feature's attributions over the window's real (non-padded) timesteps,
+        i.e. its whole contribution to that prediction, in units of the response.
+        Attributions on padded steps and on the padding channel are left out, so
+        base_value plus a window's values approximates its prediction only for
+        windows without padding.
+    
+        Returns a dict with
+          'values':        (n_windows, n_features) SHAP values
+          'data':          (n_windows, n_features) raw feature values at the
+                           observation each window predicts (colours the beeswarm)
+          'ids', 'sets':   sample id of each window and the name of the DataFrame
+                           it came from
+          'feature_names': list of feature names
+          'base_value':    mean prediction over the background windows
+        """
+    
+        seq_len = list(model_params.values())[0]   # first entry, as cross_validate() unpacks it
+        if isinstance(explain_data, pd.DataFrame):
+            explain_data = {'data': explain_data}
+    
+        # Background: random training windows, scaled as in training
+        X_train, _ = _raw_windows(train_df, feature_cols, target_col, id_col, seq_len)
+        n_features = X_train.shape[2]
+        if scaler is None:
+            scaler = StandardScaler().fit(X_train.reshape(-1, n_features))
+        rng = np.random.default_rng(seed)
+        background_idx = rng.choice(len(X_train), size=min(n_background, len(X_train)),
+                                    replace=False)
+        background = torch.tensor(_scale(scaler, X_train[background_idx]))
+    
+        cpu_model = copy.deepcopy(model).cpu().eval()
+        explainer = shap.GradientExplainer(cpu_model, background, batch_size=nsamples)
+        with torch.no_grad():
+            base_value = cpu_model(background).mean().item()
+    
+        values, data, ids, sets = [], [], [], []
+        n_samples_total = sum(df[id_col].nunique() for df in explain_data.values())
+        n_done, start = 0, time.time()
+        for set_name, df in explain_data.items():
+            X_raw, window_ids = _raw_windows(df, feature_cols, target_col, id_col, seq_len)
+            X_scaled = torch.tensor(_scale(scaler, X_raw))
+    
+            # One sample at a time, to report progress on long runs
+            for sample_id in pd.unique(window_ids):
+                positions = np.flatnonzero(window_ids == sample_id)
+                if max_windows_per_sample is not None and len(positions) > max_windows_per_sample:
+                    positions = np.sort(rng.choice(positions, size=max_windows_per_sample,
+                                                   replace=False))
+                X_explained = X_scaled[positions]
+                phi = explainer.shap_values(X_explained, nsamples=nsamples, rseed=seed + n_done)
+                # (n_windows, seq_len, n_channels); drops the axis for the single model output
+                phi = np.asarray(phi).reshape(X_explained.shape)
+    
+                # The last channel is the padding flag added by _scale(): 0 on real steps
+                real_steps = (X_explained[:, :, -1] == 0).numpy()
+                values.append((phi[:, :, :n_features] * real_steps[:, :, None]).sum(axis=1))
+                data.append(X_raw[positions][:, -1, :])   # last step = observation predicted
+                ids.append(window_ids[positions])
+                sets.append(np.full(len(positions), set_name))
+    
+                n_done += 1
+                if n_done % 10 == 0 or n_done == n_samples_total:
+                    print(f"  SHAP: {n_done}/{n_samples_total} samples explained "
+                          f"({(time.time() - start) / 60:.1f} min)")
+    
+        return {'values': np.concatenate(values), 'data': np.concatenate(data),
+                'ids': np.concatenate(ids), 'sets': np.concatenate(sets),
+                'feature_names': list(feature_cols), 'base_value': base_value}
+
+\end{verbatim}
+
+%-----------------------------------------------------------------------------%
+\end{document}
+%-----------------------------------------------------------------------------%
